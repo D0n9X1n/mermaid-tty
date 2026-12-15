@@ -49,7 +49,9 @@ node scripts/check-ci-coverage.ts
 
 - `bash scripts/check.sh` is the must-pass suite, under `set -euo pipefail`. It runs `claude plugin validate .`, then `claude plugin test .` (the mods kit tests), then `node scripts/check.ts all`: every `tests/**/*_test.ts`, then the portability, benchmark, fresh-clone, corpus, gallery, tangle and palette checks. It does not discover `scripts/tests/` or docs specs; CI runs those separately.
 - `npm ci --prefix scripts/e2e` installs the end-to-end harness's pinned packages. `node scripts/e2e/run.ts` runs the harness: real Claude Code, in a pseudo-terminal, against a mock Messages API, with no account or secret.
+- The harness's `stored` scenario recognizes both `/copy` picker headers, `Select content to copy` and `Copy response`. It reads the selection only after the last header, waits for each selection change, and allows at most 10 moves to reach `flowchart LR`. A missing or stalled selection fails the check and dismisses the picker with Escape instead of guessing with Enter. The transcript must hold the reply byte for byte; the clipboard must hold the exact fence body, with at most one trailing newline.
 - `node scripts/render-gallery.ts` renders every non-reject fixture of every diagram type (each `fixtures/` folder except `corpus`) at 60 and 80 columns under `nord`, plus a CJK sheet per type and a six-theme sheet, as SVG for visual review.
+- The `btw-fresh` and `btw-resumed` scenarios wait for the plugin's registered command before sending a side question. A restored transcript alone does not prove that the new session's hooks are ready.
 - `node scripts/check-ci-coverage.ts` fails if an acceptance check has no CI step.
 
 For a faster loop:

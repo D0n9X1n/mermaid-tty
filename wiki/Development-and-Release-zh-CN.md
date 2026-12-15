@@ -49,7 +49,9 @@ node scripts/check-ci-coverage.ts
 
 - `bash scripts/check.sh` 是必须通过的检查入口，使用 `set -euo pipefail`。依次运行 `claude plugin validate .`、`claude plugin test .`（mods kit 测试）及 `node scripts/check.ts all`：所有 `tests/**/*_test.ts`，再执行可移植性、性能上限、全新克隆、语料、图库、连线纠缠、配色检查。它不发现 `scripts/tests/` 或文档测试；CI 会单独运行。
 - `npm ci --prefix scripts/e2e` 安装端到端框架的固定版本依赖。`node scripts/e2e/run.ts` 在伪终端中运行真实 Claude Code，连接模拟 Messages API，不需要账号或密钥。
+- 框架的 `stored` 场景识别 `/copy` 选择器的两种标题：`Select content to copy` 和 `Copy response`。它只读取最后一个标题后的选中项，等待每次选中项变化，并最多移动 10 次来找到 `flowchart LR`。选中项缺失或不再移动时，检查失败并按 Escape 关闭选择器，而不是猜测后按 Enter。会话记录必须逐字节保存回复；剪贴板必须保存准确的代码围栏正文，最多允许一个末尾换行。
 - `node scripts/render-gallery.ts` 将每种图表类型的所有非拒绝类样例（`fixtures/` 下除 `corpus` 外的每个目录）按 60、80 列及 `nord` 主题生成 SVG，并为每种类型生成 CJK 合辑，另有六主题合辑，供视觉评审。
+- `btw-fresh` 和 `btw-resumed` 场景在发送旁问前等待插件命令注册完成。恢复的会话记录本身不能证明新会话的钩子已经就绪。
 - `node scripts/check-ci-coverage.ts` 在验收检查没有对应 CI 步骤时失败。
 
 需要更快的开发反馈时，可选用以下命令：

@@ -3,6 +3,18 @@
 // /copy's text lands in a file it compares with fenceBody.
 import { splitFences } from '../../hooks/fences.ts'
 
+export const COPY_PICKER_HEADER = /Select content to copy|Copy response/
+
+// A transcript prompt also uses ❯, so only read the selection after the last picker header.
+export function copyPickerSelection(t: string): string | undefined {
+  const header = [...t.matchAll(new RegExp(COPY_PICKER_HEADER.source, 'g'))].at(-1)
+  if (!header) {
+    return undefined
+  }
+
+  return /❯\s+(.*?)\s*$/m.exec(t.slice(header.index + header[0].length))?.[1]
+}
+
 // Whether some line of the transcript is a message whose text blocks, joined, are reply byte for byte.
 export function findReply(jsonl: string, reply: string): boolean {
   return jsonl.split('\n').some((line) => {
