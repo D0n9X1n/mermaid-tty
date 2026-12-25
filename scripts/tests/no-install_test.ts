@@ -9,6 +9,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { testCount } from '../fresh-clone.ts'
 const here = fileURLToPath(new URL('.', import.meta.url))
 const docs = resolve(here, '../docs') + sep
 const reaches = (f: string, seen = new Set<string>()): boolean =>
@@ -56,7 +57,7 @@ test('A8.no-build: bare node --test fails in a fresh copy of the tracked files o
     const out = r.stdout + r.stderr
     assert.notEqual(r.status, 0, out)
     assert.match(out, /Cannot find package 'mdast-util-from-markdown'/)
-    assert.match(out, /^ℹ tests 1$/m, 'the leak is the only test that Node discovers')
+    assert.equal(testCount(r.stdout), 1, 'the leak is the only test that Node discovers')
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
