@@ -148,7 +148,7 @@ export const THEMES: Readonly<Record<ThemeName, Palette>> = {
     name: 'solarized',
     background: '#002B36',
     surface: '#073642',
-    onFill: '#FDF6E3',
+    onFill: '#002B36',
     fill: true,
     dim: [],
     roles: {

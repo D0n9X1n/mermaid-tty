@@ -1,8 +1,9 @@
 // Checks the curated palettes: every role has contrast >= 3 against the palette's background, and every pair of roles,
 // and every pair of series colors, is at least 0.08 apart in OKLab. Each line color, which a crossing edge is drawn in,
 // has contrast >= 3 too, and is at least 0.08 from the other line colors and from the node, label, edge and arrow
-// colors it is drawn beside, so a colored line still reads as a line. `default` (theme keys) and `mono` (no color) are
-// exempt. Usage: node scripts/check-palettes.ts (prints the table; exits 1 on any problem)
+// colors it is drawn beside, so a colored line still reads as a line. A pill's text, onFill, has contrast >= 3 on the
+// node and decision colors that fill it. `default` (theme keys) and `mono` (no color) are exempt. Usage: node
+// scripts/check-palettes.ts (prints the table; exits 1 on any problem)
 import { contrast, oklabDistance } from '../core/color.ts'
 import { THEMES } from '../core/themes.ts'
 import type { Palette, ThemeName } from '../core/themes.ts'
@@ -20,7 +21,7 @@ type Swatch = readonly [ink: string, color: string]
 
 // The inks whose color is not '#rrggbb'. Only a palette with none of them is measured.
 const notHex = (p: Palette) =>
-  Object.entries({ background: p.background, surface: p.surface, ...p.roles, ...p.series }).filter(
+  Object.entries({ background: p.background, surface: p.surface, onFill: p.onFill, ...p.roles, ...p.series }).filter(
     ([, c]) => !HEX.test(c ?? ''),
   )
 // A group's [ink, color] pairs, for a palette that notHex passed.
@@ -57,12 +58,22 @@ export function paletteProblems(themes: Readonly<Record<ThemeName, Palette>> = T
         const k = contrast(c, bg)
         return k < MIN_CONTRAST ? [`${t}.${ink} ${c}: contrast ${k.toFixed(2)} < ${MIN_CONTRAST} on ${bg}`] : []
       }),
+      ...FILLED.flatMap((role) => {
+        const fill = p.roles[role]!
+        const k = contrast(p.onFill!, fill)
+        return k < MIN_CONTRAST
+          ? [`${t}.onFill ${p.onFill}: contrast ${k.toFixed(2)} < ${MIN_CONTRAST} on ${role} ${fill}`]
+          : []
+      }),
       ...alike(t, roles),
       ...alike(t, swatches(p.series)),
       ...lineProblems(t, p),
     ]
   })
 }
+
+// The roles that fill a pill, whose text is then drawn in onFill (core/render.ts).
+const FILLED = ['node', 'decision'] as const
 
 // The graph roles a crossing edge's color is drawn beside.
 const BESIDE = ['node', 'label', 'edge', 'arrow'] as const

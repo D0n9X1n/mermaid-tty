@@ -168,7 +168,7 @@ test('a curated look uses its palette: node fills, edges, titles, series, and it
     assert.equal(v.noteBkgColor, p.roles.note)
     assert.equal(v.clusterBkg, p.surface)
     // A border keeps the frame color where it reads on both canvas and surface; solarized's falls back.
-    assert.equal(v.clusterBorder, look === 'solarized' ? p.onFill : p.roles.frame)
+    assert.equal(v.clusterBorder, look === 'solarized' ? '#FDF6E3' : p.roles.frame)
     assert.equal(v.edgeLabelBackground, p.roles.node)
     assert.equal(v.pie1, p.series.s1)
     assert.equal(v.git0, p.series.s1)
