@@ -14,9 +14,9 @@ export type Segment = { kind: 'prose'; text: string } | { kind: 'mermaid'; text:
 // An open list item: the column its content starts at, and the item it is in.
 type Item = { at: number; up: Item | null }
 // What a line of the reply is in: its innermost open list item, and the column its code starts at, past which spaces
-// and tabs are content; Infinity for a line of no code block. closer is a line that closes the fence or HTML block that
-// this line ends by ending its item, or empty.
-type Place = { item: Item | null; code: number; closer: string }
+// and tabs are content; Infinity for a line of no code block. closer is a line that closes the fence that this line
+// ends by ending its item, or empty. tagged: the line is, or follows, a tag that renderers read in two ways.
+type Place = { item: Item | null; code: number; closer: string; tagged: boolean }
 // A reply split at its fences: the segments, the index of each one's first line, and each line with its place.
 export type Split = { segments: Segment[]; starts: number[]; lines: string[]; places: Place[] }
 
@@ -217,8 +217,8 @@ function dedent(body: string, indent: number): string | null {
 // is still in one of them loses that item's indentation. Apart from its list, it would otherwise be indented enough to
 // read as code. Any other line stays as written. A tab in the indentation becomes the columns it spans. In a code block
 // it is content and stays, unless a run of ` or ~ follows it: a tab spans fewer columns once the line moves, and the
-// run could close the block. A fence or HTML block that only the end of such an item closed gets a line that closes it,
-// which nothing else would now do.
+// run could close the block. A line that ends such an item ends all that is open in it: a blank line before it now says
+// so, after a closing run for a fence. Text with a tag in it that renderers read in two ways stays as written, whole.
 export function apartFrom(split: Split, drawn: number, k: number): string {
   // The columns each item takes from a line in it: those of the innermost item around it that the diagram is in too.
   const taken = new Map<Item | null, number>([[null, 0]])
@@ -227,7 +227,13 @@ export function apartFrom(split: Split, drawn: number, k: number): string {
   }
 
   const end = split.starts[k + 1] ?? split.lines.length
+  if (split.places.slice(split.starts[k], end).some((p) => p.tagged)) {
+    return split.lines.slice(split.starts[k], end).join('')
+  }
+
   let out = ''
+  // The columns the line before took.
+  let before = 0
   for (let i = split.starts[k]!; i < end; i++) {
     const line = split.lines[i]!
     const { item, code, closer } = split.places[i]!
@@ -242,6 +248,12 @@ export function apartFrom(split: Split, drawn: number, k: number): string {
     if (closer && i > split.starts[k]! && last && taken.get(last) === last.at) {
       out += closer
     }
+
+    if (shared < before && !isBlank(split.lines[i - 1]!.replace(LINE_END, ''))) {
+      out += '\n'
+    }
+
+    before = shared
 
     if (shared === 0) {
       out += line
@@ -321,9 +333,10 @@ function scan(reply: string, diagrams?: ReadonlySet<number>, depth = 0): Split &
     scan(quoted.map((q) => q.replace(/^>[ \t]?/, '') + '\n').join(''), new Set(), depth + 1).open
   // What ends the HTML block the last line was in, or null.
   let html: RegExp | null = null
-  // The line is a tag alone after a paragraph it is outside of. Renderers differ on whether what follows is in its HTML
-  // block, so it is taken to be one line: a fence after it is then never missed.
-  let lone = false
+  // A tag alone came after a paragraph it is outside of, with no blank line since. Renderers differ on whether these
+  // lines are in its HTML block, so apartFrom leaves the text around them as written. A fence of theirs is followed all
+  // the same, and no text of theirs is a paragraph that a line outside its item could go on with.
+  let tagged = false
   // The lines so far read one way only. After one that may not, no diagram is drawn.
   let sure = !follow
   // The last line opened a list item with nothing on it. Such an item may start with one blank line, not two: a blank
@@ -334,12 +347,12 @@ function scan(reply: string, diagrams?: ReadonlySet<number>, depth = 0): Split &
   // The index of the line at from.
   let first = 0
   let open: Open | null = null
-  // A line that closes the fence or HTML block that the line being read ended with its item.
+  // A line that closes the fence that the line being read ended with its item.
   let closer = ''
   // Records the place of the last line read; a line that ends an item is read again, and has none until then.
   const place = (read: number, code: number) => {
     if (places.length < read) {
-      places.push({ item: items.at(-1) ?? null, code, closer })
+      places.push({ item: items.at(-1) ?? null, code, closer, tagged })
       closer = ''
     }
   }
@@ -353,6 +366,7 @@ function scan(reply: string, diagrams?: ReadonlySet<number>, depth = 0): Split &
       html = null
       quote = false
       quoted = []
+      tagged = false
       para = false
       table = false
       fresh = false
@@ -401,7 +415,7 @@ function scan(reply: string, diagrams?: ReadonlySet<number>, depth = 0): Split &
 
     const quotes = content.startsWith('>') && col - base() <= 3
     if (quoted.length > 0 && !(quotes && col >= base())) {
-      para = !blank && quotesText()
+      para = !blank && !tagged && quotesText()
       outside = para
       quoted = []
     }
@@ -419,7 +433,6 @@ function scan(reply: string, diagrams?: ReadonlySet<number>, depth = 0): Split &
 
     if (html && !blank && col < base()) {
       // As for a fence: the line ends the block's item and the block.
-      closer = html === BLANK ? '\n' : ''
       html = null
     }
 
@@ -471,7 +484,7 @@ function scan(reply: string, diagrams?: ReadonlySet<number>, depth = 0): Split &
 
     if (!blank && col < base()) {
       const rel = col - (items.findLast((item) => item.at <= col)?.at ?? 0)
-      const tag = rel <= 3 && htmlStart(content, para) !== null
+      const tag: boolean = rel <= 3 && htmlStart(content, para) !== null
       const starts =
         rel <= 3 &&
         (fenceAt(content) !== null ||
@@ -485,8 +498,8 @@ function scan(reply: string, diagrams?: ReadonlySet<number>, depth = 0): Split &
       }
 
       // A tag alone cannot interrupt a paragraph, but outside the paragraph's item it starts a block all the same.
-      lone = follow && para && !tag && rel <= 3 && OTHER_TAG.test(content) && LONE_TAG.test(content)
-      if (para && !starts && !tag && !lone) {
+      tagged ||= follow && para && !tag && rel <= 3 && OTHER_TAG.test(content) && LONE_TAG.test(content)
+      if (para && !starts && !tag && !tagged) {
         // A lazy line: it goes on with the item's paragraph.
         pos = next
         i++
@@ -518,11 +531,13 @@ function scan(reply: string, diagrams?: ReadonlySet<number>, depth = 0): Split &
       // block is still a row, as `<100 ms | OK` is.
       sure = false
       table = !content.startsWith('>') && !marker && htmlStart(content, true) === null
+      tagged ||= table && OTHER_TAG.test(content) && LONE_TAG.test(content)
     }
 
     if (blank) {
       para = false
       table = false
+      tagged = false
     } else if (rel >= 4) {
       // Indented code, or a line that goes on a paragraph or table: neither opens a fence or an item.
       code = para || table ? Infinity : base() + 4
@@ -549,12 +564,12 @@ function scan(reply: string, diagrams?: ReadonlySet<number>, depth = 0): Split &
       para = false
     } else if (htmlStart(content, inside) !== null) {
       sure &&= items.length === 0 && htmlStart(content, inside) !== 'raw'
-      lone ||= para && LONE_TAG.test(content) && htmlStart(content, true) === null
+      const lone = LONE_TAG.test(content) && htmlStart(content, true) === null
+      tagged ||= para && lone
       // In an item, where no diagram is drawn past it anyway, text after a loosely matched tag makes it a paragraph.
       para = items.length > 0 && !RAW_HTML.test(content) && !BLOCK_TAG.test(content) && !LONE_TAG.test(content)
-      html = para || lone ? null : htmlEnd(content)
+      html = para || (tagged && lone) ? null : htmlEnd(content)
       code = para ? Infinity : base()
-      lone = false
     } else if ((inside && UNDERLINE.test(content)) || BREAK.test(content) || HEADING.test(content)) {
       para = false
     } else if (marker && (!inside || interrupts(marker))) {
@@ -606,6 +621,7 @@ function scan(reply: string, diagrams?: ReadonlySet<number>, depth = 0): Split &
       para = true
     }
 
+    para &&= !tagged
     pos = next
     i++
   }
@@ -616,5 +632,5 @@ function scan(reply: string, diagrams?: ReadonlySet<number>, depth = 0): Split &
     out.push({ kind: 'prose', text: reply.slice(from) })
   }
 
-  return { segments: out, starts, lines, places, open: para || quotesText() }
+  return { segments: out, starts, lines, places, open: !tagged && (para || quotesText()) }
 }

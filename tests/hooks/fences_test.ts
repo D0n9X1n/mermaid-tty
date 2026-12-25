@@ -460,27 +460,26 @@ test('text after a diagram in a list item loses the indentation of the items it 
   for (const [after, want] of [
     // The item's own text and its nested list.
     ['\n   text\n\n     - nested\n', '\ntext\n\n  - nested\n'],
-    // The next item, and all after it, stay as written.
-    ['\n   text\n2. next\n\n   more\n', '\ntext\n2. next\n\n   more\n'],
+    // The next item, and all after it, stay as written, after a blank line that ends what the text left open: without
+    // one, `2.` would go on with the paragraph above it.
+    ['\n   text\n2. next\n\n   more\n', '\ntext\n\n2. next\n\n   more\n'],
     // A code block keeps its own indentation, a tab in it included; line ends and blank lines are kept.
     ['   ```js\r\n     f()\r\n   \tg()\r\n\r\n   ```\r\n', '```js\r\n  f()\r\n\tg()\r\n\r\n```\r\n'],
     // A tab after the indentation is the columns it spans there.
     ['   \tprose\n', ' prose\n'],
     // A lazy line goes on with the item's paragraph, so the item goes on after it; a new block does not.
     ['   first\nlazy\n\n    next\n', 'first\nlazy\n\n next\n'],
-    ['   first\n# Heading\n\n    code\n', 'first\n# Heading\n\n    code\n'],
+    ['   first\n# Heading\n\n    code\n', 'first\n\n# Heading\n\n    code\n'],
     // Indented code, a heading, its underline or a heading in a nested item is no paragraph to go on with.
-    ['       code\noutside\n\n    code\n', '    code\noutside\n\n    code\n'],
-    ['   Title\n   ===\noutside\n\n    code\n', 'Title\n===\noutside\n\n    code\n'],
-    ['   - # Done\noutside\n\n    code\n', '- # Done\noutside\n\n    code\n'],
-    ['   > # Done\noutside\n\n    code\n', '> # Done\noutside\n\n    code\n'],
-    ['   -\noutside\n\n    code\n', '-\noutside\n\n    code\n'],
-    // Nor does a tag alone, outside the item, though inside it the paragraph would go on.
-    ['   first\n<br>\n\n    code\n', 'first\n<br>\n\n    code\n'],
-    ['   > quoted\n   <br>\nlazy\n\n    code\n', '> quoted\n<br>\nlazy\n\n    code\n'],
+    ['       code\noutside\n\n    code\n', '    code\n\noutside\n\n    code\n'],
+    ['   Title\n   ===\noutside\n\n    code\n', 'Title\n===\n\noutside\n\n    code\n'],
+    ['   - # Done\noutside\n\n    code\n', '- # Done\n\noutside\n\n    code\n'],
+    ['   > # Done\noutside\n\n    code\n', '> # Done\n\noutside\n\n    code\n'],
+    ['   -\noutside\n\n    code\n', '-\n\noutside\n\n    code\n'],
+    // A tag alone inside the item goes on with its paragraph.
     ['   first\n   <br>\nlazy\n\n    next\n', 'first\n<br>\nlazy\n\n next\n'],
     // A line that ends a code block's item ends the block, whose closing run then says so.
-    ['   ```\n   x\ny\n\n    z\n', '```\nx\n```\ny\n\n    z\n'],
+    ['   ```\n   x\ny\n\n    z\n', '```\nx\n```\n\ny\n\n    z\n'],
   ] as const) {
     assert.equal(apart(IN_ITEM + after), want, JSON.stringify(after))
   }
@@ -545,13 +544,13 @@ test('text right after a quote goes on with it only where the quote ends in a pa
     ['> x', '>'],
   ]) {
     const text = quote.join('\n')
-    assert.equal(apart(`${IN_ITEM}\n   ${quote.join('\n   ')}\n${next}`), `\n${text}\n${next}`, text)
+    assert.equal(apart(`${IN_ITEM}\n   ${quote.join('\n   ')}\n${next}`), `\n${text}\n\n${next}`, text)
   }
 
   // An item right after a quote starts a paragraph of its own, whose underline and table are read as such.
   for (const item of ['- Title\n  ===', '1. a | b\n   --- | ---\n   x | y']) {
     const reply = `${IN_ITEM}\n   > q\n   ${item.replaceAll('\n', '\n   ')}\n${next}`
-    assert.equal(apart(reply), `\n> q\n${item}\n${next}`, item)
+    assert.equal(apart(reply), `\n> q\n${item}\n\n${next}`, item)
   }
 
   // After these it is still in the item, and so is the line after it.
@@ -580,17 +579,20 @@ test('a lone tag after a list hides no later diagram, and no example of one', ()
   const example = '- ````markdown\n  # x\n\n  ```mermaid\n  A\n  ```\n  ````\n'
   assert.equal(drawn(`- <sub>Note.\n</sub>\n${example}`), 0)
 })
-test('a lone tag after a nested item hides no fence from the text after a diagram', () => {
+test('text around a lone tag that renderers read in two ways stays as written', () => {
+  const code = '\n    npm test\n'
   const note = '   - <sub>Note.\n   </sub>\n'
-  // A blank line in the diagram, or in a code block, does not make its closer an opener.
-  const steps = '\n2. Test\n\n   ```sh\n   npm test\n   ```\n'
-  assert.equal(apart(`1. a:\n${note}   \`\`\`mermaid\n   A\n\n   B\n   \`\`\`\n${steps}`), steps)
+  for (const text of [
+    `   first\n<br>\n${code}`,
+    `   > Expected\n   <br>\n   > Actual\nRun:\n${code}`,
+    `   a | b\n   --- | ---\n   x | y\n   <br>\n   > z\nRun:\n${code}`,
+    `${note}   - Run:\n     \`\`\`sh\n     x\n\n     y\n     \`\`\`\n`,
+  ]) {
+    assert.equal(apart(IN_ITEM + text), text)
+  }
 
-  const make = '   ```makefile\n   all:\n   \tnpm test\n   ```\n'
-  assert.equal(
-    apart(`${IN_ITEM}\n${note}   - Run:\n     \`\`\`sh\n     x\n\n     y\n     \`\`\`\n\n${make}`),
-    '\n- <sub>Note.\n</sub>\n- Run:\n  ```sh\n  x\n\n  y\n  ```\n\n```makefile\nall:\n\tnpm test\n```\n',
-  )
+  // Before a diagram such a tag changes nothing after it, though a blank line in the diagram would end its HTML.
+  assert.equal(apart(`1. a:\n${note}   \`\`\`mermaid\n   A\n\n   B\n   \`\`\`\n   b\n2. c\n`), 'b\n\n2. c\n')
 })
 test('the list items a line is in are not copied for each line', () => {
   const n = 1000
