@@ -6,6 +6,9 @@ from pathlib import Path
 import signal
 import subprocess
 import sys
+import tempfile
+import threading
+import time
 import unittest
 from unittest.mock import patch
 
@@ -176,31 +179,39 @@ class ShouldWrapTests(unittest.TestCase):
 
 
 class SessionTests(unittest.TestCase):
-    def relay(self, script, input_data=None):
+    def relay(self, script, input_data=None, started=lambda session, stdin: None):
         # The session's own relay, over pipes, around a real child in a pty; signal handlers are put back after.
-        # Input stays open unless input_data is given, which is written and then ended.
+        # Input stays open unless input_data is given, which is written and then ended. started gets the session and
+        # its input's write end, if open, before the relay begins. A session that hangs is killed, so its test fails.
         saved = {number: signal.getsignal(number) for number in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT)}
         stdin_read, stdin_write = os.pipe()
-        stdout_read, stdout_write = os.pipe()
+        # A file, not a pipe, so output of any size is written without a reader.
+        output = tempfile.TemporaryFile()
+        self.addCleanup(output.close)
         if input_data is not None:
             os.write(stdin_write, input_data)
             os.close(stdin_write)
             stdin_write = None
 
         try:
-            session = launcher.Session([sys.executable, "-c", script], stdin=stdin_read, stdout=stdout_write)
+            session = launcher.Session([sys.executable, "-c", script], stdin=stdin_read, stdout=output.fileno())
+            watchdog = threading.Timer(30, launcher.send, (session.pid, signal.SIGKILL))
+            watchdog.daemon = True
+            watchdog.start()
+            started(session, stdin_write)
             session.relay()
-            os.write(stdout_write, session.output.finish())
-            os.close(stdout_write)
+            os.write(output.fileno(), session.output.finish())
             while session.status is None:
                 session.reap(block=True)
 
-            with os.fdopen(stdout_read, "rb") as output:
-                return session.status, output.read()
+            output.seek(0)
+            return session.status, output.read()
         finally:
             if stdin_write is not None:
                 os.close(stdin_write)
 
+            watchdog.cancel()
+            watchdog.join()
             signal.set_wakeup_fd(-1)
             for number, handler in saved.items():
                 signal.signal(number, handler)
@@ -221,28 +232,99 @@ class SessionTests(unittest.TestCase):
         _, output = self.relay("import os; os.write(1, b'\\x1b_Ga=T;QUJD\\x1b\\\\')")
         self.assertIn(launcher.passthrough(b"\x1b_Ga=T;QUJD\x1b\\"), output)
 
+    def test_input_past_what_the_pty_holds_never_blocks_the_output(self):
+        # The child redraws after each read, so it stops reading while its own output waits to be read.
+        size = 300_000
+        script = (
+            "import os, tty\ntty.setraw(0)\nos.write(1, b'ready')\nleft = " + str(size) + "\n"
+            "while left > 0:\n    left -= len(os.read(0, 1024))\n    os.write(1, b'.' * 4096)\n"
+        )
+
+        def paste(_, stdin):
+            # A pipe holds less than this, so it is written from a thread, once the child's terminal is raw.
+            def write():
+                time.sleep(1)
+                launcher.write_all(stdin, b"x" * size)
+
+            threading.Thread(target=write, daemon=True).start()
+
+        status, output = self.relay(script, started=paste)
+        self.assertEqual(os.waitstatus_to_exitcode(status), 0)
+        self.assertGreaterEqual(output.count(b"."), size)
+
+    def test_a_signal_sent_to_the_launcher_reaches_claude_code(self):
+        script = (
+            "import os, signal, sys, time; signal.signal(signal.SIGTERM, lambda *_: sys.exit(7)); "
+            "os.kill(int(sys.stdin.readline()), signal.SIGTERM); time.sleep(20)"
+        )
+
+        def name_the_launcher(_, stdin):
+            os.write(stdin, f"{os.getpid()}\n".encode())
+
+        status, _ = self.relay(script, started=name_the_launcher)
+        self.assertEqual(os.waitstatus_to_exitcode(status), 7)
+
+    def test_a_background_process_that_keeps_writing_does_not_keep_the_launcher(self):
+        script = (
+            "import os, signal, time\nif os.fork() == 0:\n    signal.signal(signal.SIGHUP, signal.SIG_IGN)\n"
+            "    end = time.time() + 20\n    while time.time() < end:\n        os.write(1, b'.')\n        time.sleep(0.02)\n"
+        )
+        began = time.monotonic()
+        status, _ = self.relay(script)
+        self.assertEqual(os.waitstatus_to_exitcode(status), 0)
+        self.assertLess(time.monotonic() - began, 15)
+
 
 class SuspendTests(SessionTests):
+    def suspend(self, script):
+        # The launcher's own stop is recorded instead of taken, standing in for the shell's fg: each entry is what had
+        # reached the terminal by then.
+        written = []
+        stops = []
+        kill = os.kill
+        write_all = launcher.write_all
+
+        def kill_except_self(pid, number):
+            if pid == os.getpid() and number == signal.SIGTSTP:
+                stops.append(b"".join(written))
+            else:
+                kill(pid, number)
+
+        def record(fd, data):
+            written.append(bytes(data))
+            write_all(fd, data)
+
+        with patch.object(launcher.os, "kill", kill_except_self), patch.object(launcher, "write_all", record):
+            _, output = self.relay(script)
+
+        return stops, output
+
+    def test_claude_code_suspends_as_it_does_under_a_shell(self):
+        # SIGTSTP is what Ctrl-Z sends: unlike SIGSTOP, the kernel discards it in a process group nothing can resume.
+        script = "import os, signal; os.kill(os.getpid(), signal.SIGTSTP); os.write(1, b'resumed')"
+        stops, output = self.suspend(script)
+        self.assertEqual(len(stops), 1)
+        self.assertNotIn(b"resumed", stops[0])
+        self.assertTrue(output.endswith(b"resumed"), output)
+
+    def test_what_claude_code_wrote_before_it_stopped_is_shown_before_the_shell_is(self):
+        restore = b"\x1b[?1049l\x1b[?25h"
+        script = (
+            f"import os, signal; os.write(1, b'x' * 4096 + {restore!r}); os.kill(os.getpid(), signal.SIGTSTP); "
+            "os.write(1, b'resumed')"
+        )
+        for _ in range(5):
+            stops, _ = self.suspend(script)
+            self.assertTrue(stops[0].endswith(restore), stops[0][-40:])
+
     def test_a_command_split_by_a_stop_is_still_wrapped(self):
-        # The stop hands the terminal back but keeps the half-read command, so its end after fg completes it. The
-        # launcher's own stop is recorded instead of taken, standing in for the shell's fg.
+        # The stop hands the terminal back but keeps the half-read command, so its end after fg completes it.
         script = (
             "import os, signal; os.write(1, b'\\x1b_Ga=T;QU'); os.kill(os.getpid(), signal.SIGSTOP); "
             "os.write(1, b'JD\\x1b\\\\')"
         )
-        stops = []
-        kill = os.kill
-
-        def kill_except_self(pid, number):
-            if pid == os.getpid() and number == signal.SIGTSTP:
-                stops.append(number)
-            else:
-                kill(pid, number)
-
-        with patch.object(launcher.os, "kill", kill_except_self):
-            _, output = self.relay(script)
-
-        self.assertEqual(stops, [signal.SIGTSTP])
+        stops, output = self.suspend(script)
+        self.assertEqual(len(stops), 1)
         self.assertIn(launcher.passthrough(b"\x1b_Ga=T;QUJD\x1b\\"), output)
 
 
