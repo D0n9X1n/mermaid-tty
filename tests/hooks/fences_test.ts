@@ -548,6 +548,12 @@ test('text right after a quote goes on with it only where the quote ends in a pa
     assert.equal(apart(`${IN_ITEM}\n   ${quote.join('\n   ')}\n${next}`), `\n${text}\n${next}`, text)
   }
 
+  // An item right after a quote starts a paragraph of its own, whose underline and table are read as such.
+  for (const item of ['- Title\n  ===', '1. a | b\n   --- | ---\n   x | y']) {
+    const reply = `${IN_ITEM}\n   > q\n   ${item.replaceAll('\n', '\n   ')}\n${next}`
+    assert.equal(apart(reply), `\n> q\n${item}\n${next}`, item)
+  }
+
   // After these it is still in the item, and so is the line after it.
   for (const quote of [['> x'], ['> # Done', '> x'], ['> - x'], ['> > x']]) {
     const text = quote.join('\n')
@@ -558,6 +564,14 @@ test('no diagram draws after a lazy line of a block quote, where this scanner is
   const reply = '> quote\nlazy\n\n```mermaid\nA\n```\n'
   assert.equal(splitFences(reply).length, 1)
   assert.equal(splitFences(reply.replace('lazy\n', '')).length, 2)
+})
+test('a diagram after a lone tag that follows a list still draws, unless a fence comes before a blank line', () => {
+  const diagram = '\n```mermaid\nA\n```\n'
+  for (const text of ['- a\n<br>\n## Next\n', '1. a\n<br/>\n2. b\n\nHere:\n', '- a\n  - b\n  <br>\n  - c\n']) {
+    assert.equal(splitFences(text + diagram).filter((s) => s.kind === 'mermaid').length, 1, text)
+  }
+
+  assert.equal(splitFences(`- a\n<br>${diagram}`).filter((s) => s.kind === 'mermaid').length, 0)
 })
 test('the list items a line is in are not copied for each line', () => {
   const n = 1000

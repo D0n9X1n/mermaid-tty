@@ -305,6 +305,10 @@ export function split(reply: string, depth = 0): Split {
     split(quoted.map((q) => q.replace(/^>[ \t]?/, '') + '\n').join(''), depth + 1).open
   // What ends the HTML block the last line was in, or null.
   let html: RegExp | null = null
+  // That block is a tag alone, right after a paragraph of an item it is outside of. A renderer may take it for the
+  // paragraph's text; what follows then reads the same either way, unless a fence or raw HTML comes before a blank
+  // line.
+  let loose = false
   // The lines so far read one way only. After one that may not, no diagram is drawn.
   let sure = true
   // The last line opened a list item with nothing on it. Such an item may start with one blank line, not two: a blank
@@ -401,16 +405,14 @@ export function split(reply: string, depth = 0): Split {
         !blank &&
         col <= 3 &&
         (fenceAt(content) ||
-          MARKER.test(content) ||
-          content.startsWith('>') ||
-          HEADING.test(content) ||
-          BREAK.test(content) ||
-          RAW_HTML.test(content))
+          RAW_HTML.test(content) ||
+          (!loose && (MARKER.test(content) || content.startsWith('>') || HEADING.test(content) || BREAK.test(content))))
       ) {
         sure = false
       }
 
       html = html.test(content) ? null : html
+      loose &&= html !== null
       code = base()
       para = false
       pos = next
@@ -456,6 +458,7 @@ export function split(reply: string, depth = 0): Split {
 
       // A tag alone cannot interrupt a paragraph, but outside the paragraph's item it starts a block all the same.
       const alone = rel <= 3 && OTHER_TAG.test(content) && LONE_TAG.test(content)
+      loose = para && alone && !tag
       if (para && !starts && !tag && !alone) {
         // A lazy line: it goes on with the item's paragraph.
         pos = next
@@ -518,7 +521,7 @@ export function split(reply: string, depth = 0): Split {
       quoted.push(content)
       para = false
     } else if (htmlStart(content, inside) !== null) {
-      sure &&= items.length === 0 && htmlStart(content, inside) !== 'raw'
+      sure &&= loose || (items.length === 0 && htmlStart(content, inside) !== 'raw')
       // In an item, where no diagram is drawn past it anyway, text after a loosely matched tag makes it a paragraph.
       para = items.length > 0 && !RAW_HTML.test(content) && !BLOCK_TAG.test(content) && !LONE_TAG.test(content)
       html = para ? null : htmlEnd(content)
@@ -527,6 +530,7 @@ export function split(reply: string, depth = 0): Split {
       para = false
     } else if (marker && (!inside || interrupts(marker))) {
       // An item, and any item its first line starts, as `- - x` starts two.
+      outside = false
       let m: RegExpExecArray | null = marker
       let at = col
       let first = ''
