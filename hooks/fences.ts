@@ -187,19 +187,45 @@ function dedent(body: string, indent: number): string | null {
   return out
 }
 
+// Whether a line, read after its indentation, starts a block that ends a paragraph above it.
+const startsBlock = (content: string): boolean =>
+  fenceAt(content) !== null ||
+  content.startsWith('>') ||
+  HEADING.test(content) ||
+  BREAK.test(content) ||
+  MARKER.test(content) ||
+  htmlStart(content, true) !== null
+
 // Prose that follows a drawn diagram, as a document of its own: each line that goes on with one of the list items the
 // diagram is in loses that item's indentation. Drawn apart from its list, the line would otherwise be indented enough
-// to read as code. A line indented less leaves the items it is outside of; past the last one, lines stay as they are.
+// to read as code. A line indented less leaves the items it is outside of, unless it goes on, lazily, with the
+// paragraph above it; past the last item, lines stay as they are.
 export function leaveItems(prose: string, items: readonly number[]): string {
   const open = [...items]
+  // Whether the line above was paragraph text, and the fence that is open.
+  let para = false
+  let fence: RegExpExecArray | null = null
   let out = ''
   for (const line of prose.match(LINES) ?? []) {
     const text = line.replace(LINE_END, '')
-    while (!isBlank(text) && open.length > 0 && indentColumns(text) < open.at(-1)!) {
-      open.pop()
+    const content = text.replace(/^[ \t]*/, '')
+    if (content !== '' && !(para && !startsBlock(content))) {
+      while (open.length > 0 && indentColumns(text) < open.at(-1)!) {
+        open.pop()
+        fence = null
+      }
     }
 
     out += stripColumns(line, open.at(-1) ?? 0)
+    if (fence) {
+      const m = CLOSER.exec(content)
+      fence = m && m[1]![0] === fence[1]![0] && m[1]!.length >= fence[1]!.length ? null : fence
+      para = false
+      continue
+    }
+
+    fence = fenceAt(content)
+    para = content !== '' && !fence && !HEADING.test(content) && !BREAK.test(content)
   }
 
   return out

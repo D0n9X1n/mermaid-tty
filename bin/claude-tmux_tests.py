@@ -201,8 +201,8 @@ class SessionTests(unittest.TestCase):
             started(session, stdin_write)
             session.relay()
             os.write(output.fileno(), session.output.finish())
-            while session.status is None:
-                session.reap(block=True)
+            if session.status is None:
+                session.reap()
 
             output.seek(0)
             return session.status, output.read()
@@ -212,7 +212,6 @@ class SessionTests(unittest.TestCase):
 
             watchdog.cancel()
             watchdog.join()
-            signal.set_wakeup_fd(-1)
             for number, handler in saved.items():
                 signal.signal(number, handler)
 
@@ -307,6 +306,73 @@ class SuspendTests(SessionTests):
         self.assertNotIn(b"resumed", stops[0])
         self.assertTrue(output.endswith(b"resumed"), output)
 
+    def test_a_stop_before_the_relay_begins_is_followed(self):
+        # Claude Code may stop before this launcher watches for it; the launcher's own start is held up here.
+        fork = launcher.pty.fork
+
+        def slow_fork():
+            pid, fd = fork()
+            if pid:
+                time.sleep(0.5)
+
+            return pid, fd
+
+        with patch.object(launcher.pty, "fork", slow_fork):
+            stops, output = self.suspend("import os, signal; os.kill(os.getpid(), signal.SIGTSTP); os.write(1, b'on')")
+
+        self.assertEqual(len(stops), 1)
+        self.assertTrue(output.endswith(b"on"), output)
+
+    def test_input_dropped_by_a_stop_is_not_waited_for(self):
+        # Handing the terminal back drops the input not yet read. With a stop and a key ready together, the launcher must
+        # look again rather than read a terminal that is empty now.
+        kill = os.kill
+        stdin = []
+
+        def type_a_key(session, write_end):
+            stdin.append(session.stdin)
+            os.write(write_end, b"x")
+            time.sleep(0.5)
+
+        def drop_input(pid, number):
+            if pid == os.getpid() and number == signal.SIGTSTP:
+                os.read(stdin[0], 1)
+            else:
+                kill(pid, number)
+
+        with patch.object(launcher.os, "kill", drop_input):
+            script = "import os, signal; os.kill(os.getpid(), signal.SIGTSTP); os.write(1, b'on')"
+            status, output = self.relay(script, started=type_a_key)
+
+        self.assertEqual(os.waitstatus_to_exitcode(status), 0)
+        self.assertTrue(output.endswith(b"on"), output)
+
+    def test_claude_code_is_hung_up_when_its_suspended_launcher_is_killed(self):
+        # As a shell that exits does to its stopped jobs: nothing is left stopped with no one to continue it.
+        script = "import os, signal, sys; print(os.getpid(), flush=True); os.kill(os.getpid(), signal.SIGTSTP)"
+        driver = (
+            "import importlib.util, os, signal, sys\n"
+            "spec = importlib.util.spec_from_file_location('l', sys.argv[1])\n"
+            "module = importlib.util.module_from_spec(spec)\nspec.loader.exec_module(module)\n"
+            "module.Session.suspend = lambda self: (self.drain_stop(), os.kill(os.getpid(), signal.SIGKILL))\n"
+            "module.Session([sys.executable, '-c', sys.argv[2]], stdin=os.pipe()[0], stdout=1).relay()\n"
+        )
+        run = subprocess.run(
+            [sys.executable, "-c", driver, str(ROOT / "claude-tmux.py"), script], capture_output=True, timeout=60
+        )
+        self.assertEqual(run.returncode, -signal.SIGKILL)
+        claude = int(run.stdout.split()[0])
+        for _ in range(100):
+            try:
+                os.kill(claude, 0)
+            except ProcessLookupError:
+                return
+
+            time.sleep(0.05)
+
+        os.kill(claude, signal.SIGKILL)
+        self.fail("Claude Code outlived its launcher")
+
     def test_what_claude_code_wrote_before_it_stopped_is_shown_before_the_shell_is(self):
         restore = b"\x1b[?1049l\x1b[?25h"
         script = (
@@ -342,6 +408,15 @@ class ExitLikeTests(unittest.TestCase):
         self.assertEqual(
             subprocess.run([sys.executable, "-c", driver, script, str(killed_by_term)]).returncode, -signal.SIGTERM
         )
+
+    def test_a_signal_the_launcher_was_started_with_blocked_still_ends_it(self):
+        driver = (
+            "import importlib.util, signal, sys; spec = importlib.util.spec_from_file_location('l', sys.argv[1]); "
+            "module = importlib.util.module_from_spec(spec); spec.loader.exec_module(module); "
+            "signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM}); module.exit_like(int(signal.SIGTERM))"
+        )
+        run = subprocess.run([sys.executable, "-c", driver, str(ROOT / "claude-tmux.py")])
+        self.assertEqual(run.returncode, -signal.SIGTERM)
 
     def test_the_launcher_ends_by_sigkill_when_claude_code_was_killed(self):
         driver = (

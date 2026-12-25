@@ -118,6 +118,7 @@ export function ciErrors(yml: string): string[] {
           ),
       ],
       ['A9 run', (j) => hasRun(j, /^node scripts\/e2e\/run\.ts(?:\s|$)/)],
+      ['the hooks type check, on the types A9 left', (j) => hasRun(j, 'node scripts/typecheck.ts --hooks')],
     ]),
     ...need('ci.yml gallery job', gallery, [
       ['gallery render', (j) => hasRun(j, /^node scripts\/render-gallery\.ts(?:\s|$)/)],
@@ -188,6 +189,10 @@ export function releaseErrors(yml: string): string[] {
         (j) =>
           hasRun(j, 'gh release view "$GITHUB_REF_NAME" --json body -q .body | node scripts/check-release.ts notes -'),
       ],
+      [
+        'a release a re-run finds is kept',
+        (j) => hasRun(j, /^gh release view "\$GITHUB_REF_NAME" [^\n]*\|\|\n\s*gh release create "\$GITHUB_REF_NAME" /m),
+      ],
       ['GitHub marketplace install', (j) => hasRun(j, 'claude plugin marketplace add D0n9X1n/mermaid-tty')],
       [
         'A9 against the installed copy',
@@ -257,7 +262,7 @@ export function versionsErrors(yml: string): string[] {
 // and no condition but the runner's OS.
 const counts = (x: Step | Job) => {
   const { if: when, 'continue-on-error': ignored } = x as { if?: unknown; 'continue-on-error'?: unknown }
-  return ignored === undefined && (when === undefined || /^runner\.os == '\w+'$/.test(String(when)))
+  return ignored === undefined && (when === undefined || /^runner\.os == '(?:Linux|macOS|Windows)'$/.test(String(when)))
 }
 // The ids of the steps that can cover a check. Coverage must never silently accept IDs extracted from unreadable YAML
 // or a shell script, nor a step that is switched off or whose failure is ignored.

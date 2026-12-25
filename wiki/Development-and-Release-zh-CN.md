@@ -109,7 +109,7 @@ Prettier（`.prettierrc.json`）使用单引号、不加分号、两个空格缩
 - **check** 在三个系统上运行：代码风格检查（`node scripts/style/run.ts`）、裸 `node --test`、类型检查、文档工具测试、百科发布测试、本地市场安装测试、`scripts/check.sh` 和文档检查。安装测试在全新配置中添加本地市场并安装 `mermaid-tty@mermaid-tty`，然后核验版本。在 Linux 上还会运行发布说明测试（Python，使用真实的 Git 历史和模拟的 `gh`）。
 - **e2e** 在三个系统上运行真实 Claude Code 框架，使用 `--scenario all`，覆盖源码视图、存储文本、包括 `mono` 的主题和 256 色输出。Windows 使用 ConPTY，macOS 和 Linux 使用 tmux。随后根据 Claude Code 在这些运行中写出的类型，对钩子做类型检查。
 - **gallery** 仅在 Ubuntu 上运行：渲染 SVG 图库并上传为构建产物，供视觉评审。
-- **claude-code-versions** 每四小时运行一次：针对每个新发布的 Claude Code 版本运行 A9 端到端框架，新版本一旦破坏插件，几小时内即可发现。每个任务是一个版本加一个操作系统，把结果上传为构建产物，这些产物就是测试记录：该作业不向仓库写回任何内容。一直没有分配到运行器的任务不会留下产物，因此之后的运行会再次测试它，范围是最近 20 个版本。要重试某个版本，用它的版本号 `X.Y.Z` 运行该工作流；其他写法会失败。
+- **claude-code-versions** 每四小时运行一次：针对每个新发布的 Claude Code 版本运行 A9 端到端框架，新版本一旦破坏插件，几小时内即可发现。每个任务是一个版本加一个操作系统，把结果上传为构建产物，这些产物就是测试记录：该作业不向仓库写回任何内容。一直没有分配到运行器的任务不会留下产物，因此之后的运行会在新版本之后再次测试它，范围是最近 20 个版本。要重试某个版本，用它的版本号 `X.Y.Z` 运行该工作流；其他写法会失败。
 
 所有运行 `.sh` 脚本的步骤都使用 `shell: bash`，在 Windows 上即 Git Bash；脚本使用 `set -euo pipefail`。任一命令失败都会使作业失败，包括 Windows 原生的 `claude plugin validate .` 和 `claude plugin test .`。Actions 均固定到提交 SHA。
 
@@ -120,7 +120,7 @@ Prettier（`.prettierrc.json`）使用单引号、不加分号、两个空格缩
 `scripts/release-notes.py` 根据一次发布所交付的 issue 和 pull request 生成发布说明，因此仓库中不保存变更日志。其溯源代码 `scripts/release-issues.py` 及其测试来自 SonicTerm，经 copilot-relay 引入（MIT 许可，见 `scripts/LICENSE-SonicTerm`）。
 
 - **范围：** 从上一个 `v*` 标签到本标签；上一个标签由 `git describe --match 'v*'` 在本标签的父提交上查找。需要完整历史，浅克隆会失败。
-- **已解决的 issue：** 若范围内的提交，或合并提交位于范围内的已合并 PR 关闭了某个 issue（通过提交中的 `Fixes #N` 或 PR 的关闭引用），该 issue 即被列出。在范围期间被手动关闭的 issue 单独列出，并标为未经核实。
+- **已解决的 issue：** 若范围内的提交，或合并提交位于范围内的已合并 PR 关闭了某个 issue（通过提交中的 `Fixes #N` 或 `Fixes: #N`，或 PR 的关闭引用），该 issue 即被列出。在范围期间被手动关闭或由 GitHub 项目关闭的 issue 单独列出，并标为未经核实。
 - **Pull request：** 列出合并提交位于范围内的每个已合并 PR，标题为 `mermaid-tty v<version>` 的发布 PR 除外。
 - **回滚：** 标准的 `This reverts commit <sha>` 会抵消其目标提交；再回滚该回滚则恢复目标。含有被回滚提交的 PR 不会列出，它关闭的 issue 也不会列出。
 - **失败：** 任何 Git 或 GitHub 错误、标签与 `plugin.json` 不符，或找不到上一个标签时，脚本不输出任何内容并以 1 退出，因此发布会中止，而不会发布不完整的说明。

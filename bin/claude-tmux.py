@@ -246,16 +246,16 @@ def copy_window_size(source, target):
     fcntl.ioctl(target, termios.TIOCSWINSZ, size)
 
 
-def hold(argv):
+def hold(argv, stopped, resume):
     """Run Claude Code as the foreground job of this process's session, and end as it ended; never returns.
 
     Claude Code suspends itself with SIGTSTP, which the kernel discards for a process whose group has no parent in its
     own session, as a pty's first process has none. So the pty's first process is this one, standing where a shell
-    would: it follows Claude Code into a stop, stopping itself for the launcher to see, and wakes it when continued."""
+    would. When Claude Code stops, it writes to `stopped` and waits on `resume`, whose end means the launcher is gone:
+    then it hangs Claude Code up, as a shell that exits does its stopped jobs."""
     try:
         # Held back until each process is ready for them, so none is lost or taken by the wrong one.
-        held = {*FORWARDED, signal.SIGTTOU}
-        signal.pthread_sigmask(signal.SIG_BLOCK, held)
+        inherited = signal.pthread_sigmask(signal.SIG_BLOCK, {*FORWARDED, signal.SIGTTOU})
         claude = os.fork()
         if claude == 0:
             os.setpgid(0, 0)
@@ -264,7 +264,7 @@ def hold(argv):
             for number in FORWARDED:
                 signal.signal(number, signal.SIG_DFL)
 
-            signal.pthread_sigmask(signal.SIG_UNBLOCK, held)
+            signal.pthread_sigmask(signal.SIG_SETMASK, inherited)
             try:
                 os.execvp(argv[0], argv)
             except OSError as error:
@@ -274,13 +274,16 @@ def hold(argv):
         for number in FORWARDED:
             signal.signal(number, lambda number, _: send(claude, number))
 
-        signal.pthread_sigmask(signal.SIG_UNBLOCK, held)
+        signal.pthread_sigmask(signal.SIG_SETMASK, inherited)
         while True:
             _, status = os.waitpid(claude, os.WUNTRACED)
             if not os.WIFSTOPPED(status):
                 break
 
-            os.kill(os.getpid(), signal.SIGSTOP)
+            os.write(stopped, b"s")
+            if not os.read(resume, 1):
+                os.killpg(claude, signal.SIGHUP)
+
             os.killpg(claude, signal.SIGCONT)
 
         end_by_signal(status)
@@ -303,9 +306,17 @@ class Session:
     def __init__(self, argv, stdin=None, stdout=None):
         self.stdin = sys.stdin.fileno() if stdin is None else stdin
         self.stdout = sys.stdout.fileno() if stdout is None else stdout
+        # hold's pipes: it says Claude Code stopped, and ends when Claude Code does; this launcher says to resume it.
+        self.stopped, says_stopped = os.pipe()
+        hears_resume, self.resume = os.pipe()
         self.pid, self.master = pty.fork()
         if self.pid == 0:
-            hold(argv)
+            os.close(self.stopped)
+            os.close(self.resume)
+            hold(argv, says_stopped, hears_resume)
+
+        os.close(says_stopped)
+        os.close(hears_resume)
 
         # A blocking write would wait for Claude Code to read while it waits for its output to be read.
         os.set_blocking(self.master, False)
@@ -314,11 +325,6 @@ class Session:
         self.queued = b""
         self.output = PassthroughFilter()
         self.saved = None
-        # Signals wake the relay through this pipe, since select is retried, not interrupted, after a handler runs.
-        self.wake_read, wake_write = os.pipe()
-        os.set_blocking(wake_write, False)
-        signal.set_wakeup_fd(wake_write)
-        signal.signal(signal.SIGCHLD, lambda *_: None)
         signal.signal(signal.SIGWINCH, lambda *_: self.resize())
         # Claude Code decides what they mean.
         for forwarded in FORWARDED:
@@ -341,8 +347,8 @@ class Session:
         finally:
             termios.tcsetattr(self.stdin, termios.TCSAFLUSH, self.saved)
 
-        while self.status is None:
-            self.reap(block=True)
+        if self.status is None:
+            self.reap()
 
         return self.status
 
@@ -350,7 +356,10 @@ class Session:
         has_input = True
         deadline = None
         while True:
-            watched = [self.master, self.wake_read]
+            watched = [self.master]
+            if self.status is None:
+                watched.append(self.stopped)
+
             if has_input and len(self.queued) < MAX_QUEUED_BYTES:
                 watched.append(self.stdin)
 
@@ -367,9 +376,14 @@ class Session:
             if deadline is not None and time.monotonic() > deadline:
                 return
 
-            if self.wake_read in ready:
-                os.read(self.wake_read, 512)
-                self.reap(block=False)
+            if self.stopped in ready:
+                if os.read(self.stopped, 1):
+                    self.suspend()
+                else:
+                    self.reap()
+
+                # What was ready may not be now: a suspend hands the terminal back and drops input not yet read.
+                continue
 
             if self.stdin in ready:
                 data = os.read(self.stdin, 65536)
@@ -414,21 +428,13 @@ class Session:
             if not self.read_output():
                 return
 
-    def reap(self, block):
-        """Record Claude Code's exit, or follow it into a stop: hand the terminal back, stop this launcher too, and on
-        `fg` take the terminal again and continue it."""
-        try:
-            pid, status = os.waitpid(self.pid, (0 if block else os.WNOHANG) | os.WUNTRACED)
-        except ChildProcessError:
-            return
+    def reap(self):
+        """Wait for Claude Code's end and record its status."""
+        _, self.status = os.waitpid(self.pid, 0)
 
-        if pid == 0:
-            return
-
-        if not os.WIFSTOPPED(status):
-            self.status = status
-            return
-
+    def suspend(self):
+        """Follow Claude Code into a stop: hand the terminal back, stop this launcher too, and on `fg` take the terminal
+        again and continue it."""
         # A kitty command half read stays held, so the rest that comes after fg still ends it and it is wrapped.
         self.drain_stop()
         if self.saved is not None:
@@ -439,7 +445,7 @@ class Session:
             tty.setraw(self.stdin)
             self.resize()
 
-        os.kill(self.pid, signal.SIGCONT)
+        os.write(self.resume, b"r")
 
 
 def end_by_signal(status):
@@ -449,6 +455,8 @@ def end_by_signal(status):
         # SIGKILL and SIGSTOP cannot be caught, so their handler cannot be reset; they act on this process as they are.
         if number not in (signal.SIGKILL, signal.SIGSTOP):
             signal.signal(number, signal.SIG_DFL)
+            # One this process was started with blocked would wait for good, and an exit code take its place.
+            signal.pthread_sigmask(signal.SIG_UNBLOCK, {number})
 
         os.kill(os.getpid(), number)
 

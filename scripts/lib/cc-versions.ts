@@ -16,23 +16,26 @@ export const tested = (names: string): Leg[] =>
     return { os: os!, version: version! }
   })
 
-// The legs to test, oldest version first, of at most `limit` versions: every leg of each stable version published after
-// the newest recorded one, and each leg missing from the record among the `limit` versions up to it, whose runner never
-// came. With no record, only the latest version. The look back starts no earlier than the oldest record, so a version
-// from before the job, or whose record expired, is never scheduled. It is also bounded, as a missing leg tested late
-// outlives the rest of its version's record, which would otherwise look missing once expired.
+// The legs to test, of at most `limit` versions: every leg of each stable version published after the newest recorded
+// one, oldest first; then each leg missing from the record, whose runner never came, among the `limit` versions up to
+// it. New versions come first, so a system with no runners for a while never holds them up. With no record, only the
+// latest version. The look back starts no earlier than the oldest record, so a version from before the job is never
+// scheduled. It is also bounded, as a missing leg tested late outlives the rest of its version's record: within it, the
+// worst an expired record costs is one more run of its leg.
 export function untested(published: string[], done: Leg[], limit = 20): Leg[] {
   const stable = published.filter((v) => STABLE.test(v))
-  const seen = new Set(done.map((leg) => `${leg.version} ${leg.os}`))
   const recorded = done.map((leg) => stable.indexOf(leg.version)).filter((i) => i >= 0)
-  const from =
-    recorded.length === 0 ? stable.length - 1 : Math.max(Math.min(...recorded), Math.max(...recorded) + 1 - limit)
-  return stable
-    .slice(Math.max(0, from))
+  if (recorded.length === 0) {
+    return stable.slice(-1).flatMap(legsOf)
+  }
+
+  const newest = Math.max(...recorded)
+  const seen = new Set(done.map((leg) => `${leg.version} ${leg.os}`))
+  const missing = stable
+    .slice(Math.max(Math.min(...recorded), newest + 1 - limit), newest + 1)
     .map((version) => legsOf(version).filter((leg) => !seen.has(`${leg.version} ${leg.os}`)))
     .filter((legs) => legs.length > 0)
-    .slice(0, limit)
-    .flat()
+  return [...stable.slice(newest + 1).map(legsOf), ...missing].slice(0, limit).flat()
 }
 
 // version's leg on each system.
