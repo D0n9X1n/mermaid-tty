@@ -276,16 +276,25 @@ type Open = {
 
 export const splitFences = (reply: string): Segment[] => split(reply).segments
 
-// The two readings are apart, so that following the text ever more closely never changes which diagrams are drawn.
+// The two readings are apart, so that following the text ever more closely never changes which diagrams are drawn. The
+// second is told where they are, so it never takes one's fence for another block's.
 export function split(reply: string): Split {
-  const { segments, starts, lines } = scan(reply, false)
-  return { segments, starts, lines, places: scan(reply, true).places }
+  const { segments, starts, lines } = scan(reply)
+  const diagrams = new Set<number>()
+  segments.forEach((s, k) => {
+    if (s.kind === 'mermaid') {
+      diagrams.add(starts[k]!).add(starts[k + 1] ?? lines.length)
+    }
+  })
+  return { segments, starts, lines, places: scan(reply, diagrams).places }
 }
 
-// Reads reply line by line. To find the diagrams, not follow, it draws none past a line that may be read two ways. To
-// follow the text, it takes such a line as CommonMark does and finds no diagram. depth is how many quotes reply is in.
-// open: whether the reply ends in an open paragraph, which a line after it may go on.
-function scan(reply: string, follow: boolean, depth = 0): Split & { open: boolean } {
+// Reads reply line by line. Without diagrams it finds them, and draws none past a line that may be read two ways. With
+// them, the lines each starts at and ends before, it follows the text: it takes such a line as CommonMark does and
+// finds no more. depth is how many quotes reply is in. open: whether the reply ends in an open paragraph, which a line
+// after it may go on.
+function scan(reply: string, diagrams?: ReadonlySet<number>, depth = 0): Split & { open: boolean } {
+  const follow = diagrams !== undefined
   const out: Segment[] = []
   const lines = reply.match(LINES) ?? []
   const starts: number[] = []
@@ -309,9 +318,12 @@ function scan(reply: string, follow: boolean, depth = 0): Split & { open: boolea
   const quotesText = () =>
     quoted.length > 0 &&
     depth < QUOTE_DEPTH &&
-    scan(quoted.map((q) => q.replace(/^>[ \t]?/, '') + '\n').join(''), true, depth + 1).open
+    scan(quoted.map((q) => q.replace(/^>[ \t]?/, '') + '\n').join(''), new Set(), depth + 1).open
   // What ends the HTML block the last line was in, or null.
   let html: RegExp | null = null
+  // The line is a tag alone after a paragraph it is outside of. Renderers differ on whether what follows is in its HTML
+  // block, so it is taken to be one line: a fence after it is then never missed.
+  let lone = false
   // The lines so far read one way only. After one that may not, no diagram is drawn.
   let sure = !follow
   // The last line opened a list item with nothing on it. Such an item may start with one blank line, not two: a blank
@@ -335,6 +347,17 @@ function scan(reply: string, follow: boolean, depth = 0): Split & { open: boolea
   let code = Infinity
   while (i < lines.length) {
     place(i, code)
+    if (diagrams?.has(i)) {
+      // A diagram starts or has ended here, whatever this reading was in.
+      open = null
+      html = null
+      quote = false
+      quoted = []
+      para = false
+      table = false
+      fresh = false
+    }
+
     code = open?.indent ?? Infinity
     const line = lines[i]!
     const t = line.replace(LINE_END, '')
@@ -462,8 +485,8 @@ function scan(reply: string, follow: boolean, depth = 0): Split & { open: boolea
       }
 
       // A tag alone cannot interrupt a paragraph, but outside the paragraph's item it starts a block all the same.
-      const alone = follow && rel <= 3 && OTHER_TAG.test(content) && LONE_TAG.test(content)
-      if (para && !starts && !tag && !alone) {
+      lone = follow && para && !tag && rel <= 3 && OTHER_TAG.test(content) && LONE_TAG.test(content)
+      if (para && !starts && !tag && !lone) {
         // A lazy line: it goes on with the item's paragraph.
         pos = next
         i++
@@ -526,10 +549,12 @@ function scan(reply: string, follow: boolean, depth = 0): Split & { open: boolea
       para = false
     } else if (htmlStart(content, inside) !== null) {
       sure &&= items.length === 0 && htmlStart(content, inside) !== 'raw'
+      lone ||= para && LONE_TAG.test(content) && htmlStart(content, true) === null
       // In an item, where no diagram is drawn past it anyway, text after a loosely matched tag makes it a paragraph.
       para = items.length > 0 && !RAW_HTML.test(content) && !BLOCK_TAG.test(content) && !LONE_TAG.test(content)
-      html = para ? null : htmlEnd(content)
+      html = para || lone ? null : htmlEnd(content)
       code = para ? Infinity : base()
+      lone = false
     } else if ((inside && UNDERLINE.test(content)) || BREAK.test(content) || HEADING.test(content)) {
       para = false
     } else if (marker && (!inside || interrupts(marker))) {

@@ -477,7 +477,7 @@ test('text after a diagram in a list item loses the indentation of the items it 
     ['   -\noutside\n\n    code\n', '-\noutside\n\n    code\n'],
     // Nor does a tag alone, outside the item, though inside it the paragraph would go on.
     ['   first\n<br>\n\n    code\n', 'first\n<br>\n\n    code\n'],
-    ['   > quoted\n   <br>\nlazy\n\n    code\n', '> quoted\n<br>\n\nlazy\n\n    code\n'],
+    ['   > quoted\n   <br>\nlazy\n\n    code\n', '> quoted\n<br>\nlazy\n\n    code\n'],
     ['   first\n   <br>\nlazy\n\n    next\n', 'first\n<br>\nlazy\n\n next\n'],
     // A line that ends a code block's item ends the block, whose closing run then says so.
     ['   ```\n   x\ny\n\n    z\n', '```\nx\n```\ny\n\n    z\n'],
@@ -579,6 +579,18 @@ test('a lone tag after a list hides no later diagram, and no example of one', ()
 
   const example = '- ````markdown\n  # x\n\n  ```mermaid\n  A\n  ```\n  ````\n'
   assert.equal(drawn(`- <sub>Note.\n</sub>\n${example}`), 0)
+})
+test('a lone tag after a nested item hides no fence from the text after a diagram', () => {
+  const note = '   - <sub>Note.\n   </sub>\n'
+  // A blank line in the diagram, or in a code block, does not make its closer an opener.
+  const steps = '\n2. Test\n\n   ```sh\n   npm test\n   ```\n'
+  assert.equal(apart(`1. a:\n${note}   \`\`\`mermaid\n   A\n\n   B\n   \`\`\`\n${steps}`), steps)
+
+  const make = '   ```makefile\n   all:\n   \tnpm test\n   ```\n'
+  assert.equal(
+    apart(`${IN_ITEM}\n${note}   - Run:\n     \`\`\`sh\n     x\n\n     y\n     \`\`\`\n\n${make}`),
+    '\n- <sub>Note.\n</sub>\n- Run:\n  ```sh\n  x\n\n  y\n  ```\n\n```makefile\nall:\n\tnpm test\n```\n',
+  )
 })
 test('the list items a line is in are not copied for each line', () => {
   const n = 1000
