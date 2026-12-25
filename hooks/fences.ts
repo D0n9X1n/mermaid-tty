@@ -17,9 +17,8 @@ type Item = { at: number; up: Item | null }
 // and tabs are content; Infinity for a line of no code block. closer is a line that closes the fence or HTML block that
 // this line ends by ending its item, or empty.
 type Place = { item: Item | null; code: number; closer: string }
-// A reply split at its fences: the segments, the index of each one's first line, and each line with its place; and
-// whether it ends in an open paragraph, which a line after it may go on.
-export type Split = { segments: Segment[]; starts: number[]; lines: string[]; places: Place[]; open: boolean }
+// A reply split at its fences: the segments, the index of each one's first line, and each line with its place.
+export type Split = { segments: Segment[]; starts: number[]; lines: string[]; places: Place[] }
 
 // How deep block quotes are read into each other. Past it a quote is taken to end in no paragraph.
 const QUOTE_DEPTH = 8
@@ -277,8 +276,16 @@ type Open = {
 
 export const splitFences = (reply: string): Segment[] => split(reply).segments
 
-// depth is how many quotes reply is in.
-export function split(reply: string, depth = 0): Split {
+// The two readings are apart, so that following the text ever more closely never changes which diagrams are drawn.
+export function split(reply: string): Split {
+  const { segments, starts, lines } = scan(reply, false)
+  return { segments, starts, lines, places: scan(reply, true).places }
+}
+
+// Reads reply line by line. To find the diagrams, not follow, it draws none past a line that may be read two ways. To
+// follow the text, it takes such a line as CommonMark does and finds no diagram. depth is how many quotes reply is in.
+// open: whether the reply ends in an open paragraph, which a line after it may go on.
+function scan(reply: string, follow: boolean, depth = 0): Split & { open: boolean } {
   const out: Segment[] = []
   const lines = reply.match(LINES) ?? []
   const starts: number[] = []
@@ -302,15 +309,11 @@ export function split(reply: string, depth = 0): Split {
   const quotesText = () =>
     quoted.length > 0 &&
     depth < QUOTE_DEPTH &&
-    split(quoted.map((q) => q.replace(/^>[ \t]?/, '') + '\n').join(''), depth + 1).open
+    scan(quoted.map((q) => q.replace(/^>[ \t]?/, '') + '\n').join(''), true, depth + 1).open
   // What ends the HTML block the last line was in, or null.
   let html: RegExp | null = null
-  // That block is a tag alone, right after a paragraph of an item it is outside of. A renderer may take it for the
-  // paragraph's text; what follows then reads the same either way, unless a fence or raw HTML comes before a blank
-  // line.
-  let loose = false
   // The lines so far read one way only. After one that may not, no diagram is drawn.
-  let sure = true
+  let sure = !follow
   // The last line opened a list item with nothing on it. Such an item may start with one blank line, not two: a blank
   // line next leaves it empty, and ends it.
   let fresh = false
@@ -406,13 +409,15 @@ export function split(reply: string, depth = 0): Split {
         col <= 3 &&
         (fenceAt(content) ||
           RAW_HTML.test(content) ||
-          (!loose && (MARKER.test(content) || content.startsWith('>') || HEADING.test(content) || BREAK.test(content))))
+          MARKER.test(content) ||
+          content.startsWith('>') ||
+          HEADING.test(content) ||
+          BREAK.test(content))
       ) {
         sure = false
       }
 
       html = html.test(content) ? null : html
-      loose &&= html !== null
       code = base()
       para = false
       pos = next
@@ -457,8 +462,7 @@ export function split(reply: string, depth = 0): Split {
       }
 
       // A tag alone cannot interrupt a paragraph, but outside the paragraph's item it starts a block all the same.
-      const alone = rel <= 3 && OTHER_TAG.test(content) && LONE_TAG.test(content)
-      loose = para && alone && !tag
+      const alone = follow && rel <= 3 && OTHER_TAG.test(content) && LONE_TAG.test(content)
       if (para && !starts && !tag && !alone) {
         // A lazy line: it goes on with the item's paragraph.
         pos = next
@@ -521,7 +525,7 @@ export function split(reply: string, depth = 0): Split {
       quoted.push(content)
       para = false
     } else if (htmlStart(content, inside) !== null) {
-      sure &&= loose || (items.length === 0 && htmlStart(content, inside) !== 'raw')
+      sure &&= items.length === 0 && htmlStart(content, inside) !== 'raw'
       // In an item, where no diagram is drawn past it anyway, text after a loosely matched tag makes it a paragraph.
       para = items.length > 0 && !RAW_HTML.test(content) && !BLOCK_TAG.test(content) && !LONE_TAG.test(content)
       html = para ? null : htmlEnd(content)

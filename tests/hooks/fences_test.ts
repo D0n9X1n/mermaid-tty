@@ -565,13 +565,20 @@ test('no diagram draws after a lazy line of a block quote, where this scanner is
   assert.equal(splitFences(reply).length, 1)
   assert.equal(splitFences(reply.replace('lazy\n', '')).length, 2)
 })
-test('a diagram after a lone tag that follows a list still draws, unless a fence comes before a blank line', () => {
+test('a lone tag after a list hides no later diagram, and no example of one', () => {
   const diagram = '\n```mermaid\nA\n```\n'
-  for (const text of ['- a\n<br>\n## Next\n', '1. a\n<br/>\n2. b\n\nHere:\n', '- a\n  - b\n  <br>\n  - c\n']) {
-    assert.equal(splitFences(text + diagram).filter((s) => s.kind === 'mermaid').length, 1, text)
+  const drawn = (reply: string) => splitFences(reply).filter((s) => s.kind === 'mermaid').length
+  for (const text of [
+    '- a\n<br>\n## Next\n',
+    '1. a\n<br/>\n2. b\n\nHere:\n',
+    '- a\n  - b\n  <br>\n  - c\n',
+    '- a\n<br>\n- b:\n  ```sh\n  npm test\n  ```\n\n## Next\n',
+  ]) {
+    assert.equal(drawn(text + diagram), 1, text)
   }
 
-  assert.equal(splitFences(`- a\n<br>${diagram}`).filter((s) => s.kind === 'mermaid').length, 0)
+  const example = '- ````markdown\n  # x\n\n  ```mermaid\n  A\n  ```\n  ````\n'
+  assert.equal(drawn(`- <sub>Note.\n</sub>\n${example}`), 0)
 })
 test('the list items a line is in are not copied for each line', () => {
   const n = 1000
