@@ -527,6 +527,27 @@ test('after a quote in a list item, code blocks are still followed to their real
     assert.equal(apart(`${IN_ITEM}   > q\n\n${after}`), `> q\n\n${want}`, JSON.stringify(after))
   }
 })
+test('text right after a quote goes on with it only where the quote ends in a paragraph', () => {
+  const next = 'Run it:\n\n    npm test\n'
+  // After these the text is outside the item, so its code keeps all its indentation.
+  for (const quote of [
+    ['> | Job | Status |', '> | --- | --- |', '> | Test | Failed |'],
+    ['> Title', '> ==='],
+    ['> <div>x</div>'],
+    ['> ```', '> x', '> ```'],
+    ['> > # Done'],
+    ['> x', '>'],
+  ]) {
+    const text = quote.join('\n')
+    assert.equal(apart(`${IN_ITEM}\n   ${quote.join('\n   ')}\n${next}`), `\n${text}\n${next}`, text)
+  }
+
+  // After these it is still in the item, and so is the line after it.
+  for (const quote of [['> x'], ['> # Done', '> x'], ['> - x'], ['> > x']]) {
+    const text = quote.join('\n')
+    assert.equal(apart(`${IN_ITEM}\n   ${quote.join('\n   ')}\n${next}`), `\n${text}\nRun it:\n\n npm test\n`, text)
+  }
+})
 test('no diagram draws after a lazy line of a block quote, where this scanner is not sure of the Markdown', () => {
   const reply = '> quote\nlazy\n\n```mermaid\nA\n```\n'
   assert.equal(splitFences(reply).length, 1)

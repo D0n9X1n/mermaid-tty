@@ -17,8 +17,12 @@ type Item = { at: number; up: Item | null }
 // and tabs are content; Infinity for a line of no code block. closer is a line that closes the fence or HTML block that
 // this line ends by ending its item, or empty.
 type Place = { item: Item | null; code: number; closer: string }
-// A reply split at its fences: the segments, the index of each one's first line, and each line with its place.
-export type Split = { segments: Segment[]; starts: number[]; lines: string[]; places: Place[] }
+// A reply split at its fences: the segments, the index of each one's first line, and each line with its place; and
+// whether it ends in an open paragraph, which a line after it may go on.
+export type Split = { segments: Segment[]; starts: number[]; lines: string[]; places: Place[]; open: boolean }
+
+// How deep block quotes are read into each other. Past it a quote is taken to end in no paragraph.
+const QUOTE_DEPTH = 8
 
 const LINE_END = /(?:\r\n|\r|\n)$/
 const LINES = /[^\r\n]*(?:\r\n|\r|\n)|[^\r\n]+$/g
@@ -129,12 +133,6 @@ function htmlEnd(content: string): RegExp | null {
   return end.test(content) ? null : end
 }
 
-// Whether a line of a block quote, after its >, leaves a paragraph open that a line without > may go on.
-function quotesText(content: string): boolean {
-  const inner = content.replace(/^>[ \t]?/, '')
-  const text = inner.replace(/^[ \t]*/, '')
-  return !isBlank(inner) && indentColumns(inner) <= 3 && !HEADING.test(text) && !BREAK.test(text) && !fenceAt(text)
-}
 // A line that may be a table's delimiter row: cells of dashes, with a pipe or colon.
 const DELIMITER = /^\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/
 const isDelimiter = (s: string) => DELIMITER.test(s) && /[|:]/.test(s)
@@ -279,7 +277,8 @@ type Open = {
 
 export const splitFences = (reply: string): Segment[] => split(reply).segments
 
-export function split(reply: string): Split {
+// depth is how many quotes reply is in.
+export function split(reply: string, depth = 0): Split {
   const out: Segment[] = []
   const lines = reply.match(LINES) ?? []
   const starts: number[] = []
@@ -294,6 +293,13 @@ export function split(reply: string): Split {
   let table = false
   // The last line was in a block quote at the top level.
   let quote = false
+  // The lines of the block quote the last line was in, from their >; empty after any other line.
+  let quoted: string[] = []
+  // Whether that quote ends in a paragraph, which a line without > may go on: its content is read as a reply is.
+  const quotesText = () =>
+    quoted.length > 0 &&
+    depth < QUOTE_DEPTH &&
+    split(quoted.map((q) => q.replace(/^>[ \t]?/, '') + '\n').join(''), depth + 1).open
   // What ends the HTML block the last line was in, or null.
   let html: RegExp | null = null
   // The lines so far read one way only. After one that may not, no diagram is drawn.
@@ -360,6 +366,12 @@ export function split(reply: string): Split {
       continue
     }
 
+    const quotes = content.startsWith('>') && col - base() <= 3
+    if (quoted.length > 0 && !(quotes && col >= base())) {
+      para = !blank && quotesText()
+      quoted = []
+    }
+
     if (fresh) {
       fresh = false
       if (blank) {
@@ -406,6 +418,10 @@ export function split(reply: string): Split {
       const top = col <= 3
       if (blank || (top && content.startsWith('>'))) {
         quote = !blank
+        if (quote) {
+          quoted.push(content)
+        }
+
         pos = next
         i++
         continue
@@ -490,7 +506,8 @@ export function split(reply: string): Split {
     } else if (content.startsWith('>')) {
       sure &&= items.length === 0
       quote = items.length === 0
-      para = !quote && quotesText(content)
+      quoted.push(content)
+      para = false
     } else if (htmlStart(content, para) !== null) {
       sure &&= items.length === 0 && htmlStart(content, para) !== 'raw'
       // In an item, where no diagram is drawn past it anyway, text after a loosely matched tag makes it a paragraph.
@@ -531,7 +548,8 @@ export function split(reply: string): Split {
         para = false
       } else if (!wide && first.startsWith('>')) {
         sure = false
-        para = quotesText(first)
+        quoted.push(first)
+        para = false
       } else if (!wide && htmlStart(first, false) !== null) {
         sure = false
         html = htmlEnd(first)
@@ -556,5 +574,5 @@ export function split(reply: string): Split {
     out.push({ kind: 'prose', text: reply.slice(from) })
   }
 
-  return { segments: out, starts, lines, places }
+  return { segments: out, starts, lines, places, open: para || quotesText() }
 }
