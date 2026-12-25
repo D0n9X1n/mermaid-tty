@@ -475,6 +475,10 @@ test('text after a diagram in a list item loses the indentation of the items it 
     ['   - # Done\noutside\n\n    code\n', '- # Done\noutside\n\n    code\n'],
     ['   > # Done\noutside\n\n    code\n', '> # Done\noutside\n\n    code\n'],
     ['   -\noutside\n\n    code\n', '-\noutside\n\n    code\n'],
+    // Nor does a tag alone, outside the item, though inside it the paragraph would go on.
+    ['   first\n<br>\n\n    code\n', 'first\n<br>\n\n    code\n'],
+    ['   > quoted\n   <br>\nlazy\n\n    code\n', '> quoted\n<br>\n\nlazy\n\n    code\n'],
+    ['   first\n   <br>\nlazy\n\n    next\n', 'first\n<br>\nlazy\n\n next\n'],
     // A line that ends a code block's item ends the block, whose closing run then says so.
     ['   ```\n   x\ny\n\n    z\n', '```\nx\n```\ny\n\n    z\n'],
   ] as const) {
@@ -532,10 +536,12 @@ test('text right after a quote goes on with it only where the quote ends in a pa
   // After these the text is outside the item, so its code keeps all its indentation.
   for (const quote of [
     ['> | Job | Status |', '> | --- | --- |', '> | Test | Failed |'],
+    ['> Latency | Status', '> --- | ---', '> <100 ms | OK', '> <kbd>C</kbd> | Stop'],
     ['> Title', '> ==='],
     ['> <div>x</div>'],
     ['> ```', '> x', '> ```'],
     ['> > # Done'],
+    ['> > # Done', '> x', '> ==='],
     ['> x', '>'],
   ]) {
     const text = quote.join('\n')

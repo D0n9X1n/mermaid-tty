@@ -289,6 +289,9 @@ export function split(reply: string, depth = 0): Split {
   // The innermost container's last line was paragraph text, which a lazy line may go on and an ordered item numbered
   // other than 1 may not interrupt.
   let para = false
+  // That paragraph is a block quote's, which a line without > is outside of: it may go on lazily, but a tag alone or a
+  // list item of any number starts a block, and an underline is text.
+  let outside = false
   // The innermost container's last lines may be a table, or a paragraph if they are not one.
   let table = false
   // The last line was in a block quote at the top level.
@@ -369,6 +372,7 @@ export function split(reply: string, depth = 0): Split {
     const quotes = content.startsWith('>') && col - base() <= 3
     if (quoted.length > 0 && !(quotes && col >= base())) {
       para = !blank && quotesText()
+      outside = para
       quoted = []
     }
 
@@ -432,7 +436,7 @@ export function split(reply: string, depth = 0): Split {
         top && (fenceAt(content) !== null || HEADING.test(content) || BREAK.test(content) || MARKER.test(content))
       sure &&= starts
       quote = false
-      para = !starts
+      para &&= !starts
     }
 
     if (!blank && col < base()) {
@@ -450,7 +454,9 @@ export function split(reply: string, depth = 0): Split {
         table = false
       }
 
-      if (para && !starts && !tag) {
+      // A tag alone cannot interrupt a paragraph, but outside the paragraph's item it starts a block all the same.
+      const alone = rel <= 3 && OTHER_TAG.test(content) && LONE_TAG.test(content)
+      if (para && !starts && !tag && !alone) {
         // A lazy line: it goes on with the item's paragraph.
         pos = next
         i++
@@ -466,6 +472,8 @@ export function split(reply: string, depth = 0): Split {
       continue
     }
 
+    outside &&= para
+    const inside = para && !outside
     const rel = col - base()
     const fence = rel <= 3 ? fenceAt(content) : null
     const marker = MARKER.exec(content)
@@ -476,9 +484,10 @@ export function split(reply: string, depth = 0): Split {
       !BREAK.test(content) &&
       (/^[<>]/.test(content) || marker || UNDERLINE.test(content))
     ) {
-      // A table and a paragraph agree that a heading or break ends them; for these they may not.
+      // A table and a paragraph agree that a heading or break ends them; for these they may not. A line that starts no
+      // block is still a row, as `<100 ms | OK` is.
       sure = false
-      table = false
+      table = !content.startsWith('>') && !marker && htmlStart(content, true) === null
     }
 
     if (blank) {
@@ -508,15 +517,15 @@ export function split(reply: string, depth = 0): Split {
       quote = items.length === 0
       quoted.push(content)
       para = false
-    } else if (htmlStart(content, para) !== null) {
-      sure &&= items.length === 0 && htmlStart(content, para) !== 'raw'
+    } else if (htmlStart(content, inside) !== null) {
+      sure &&= items.length === 0 && htmlStart(content, inside) !== 'raw'
       // In an item, where no diagram is drawn past it anyway, text after a loosely matched tag makes it a paragraph.
       para = items.length > 0 && !RAW_HTML.test(content) && !BLOCK_TAG.test(content) && !LONE_TAG.test(content)
       html = para ? null : htmlEnd(content)
       code = para ? Infinity : base()
-    } else if ((para && UNDERLINE.test(content)) || BREAK.test(content) || HEADING.test(content)) {
+    } else if ((inside && UNDERLINE.test(content)) || BREAK.test(content) || HEADING.test(content)) {
       para = false
-    } else if (marker && (!para || interrupts(marker))) {
+    } else if (marker && (!inside || interrupts(marker))) {
       // An item, and any item its first line starts, as `- - x` starts two.
       let m: RegExpExecArray | null = marker
       let at = col
@@ -557,7 +566,7 @@ export function split(reply: string, depth = 0): Split {
       } else {
         para = !wide && !HEADING.test(first) && !BREAK.test(first)
       }
-    } else if (para && isDelimiter(content)) {
+    } else if (inside && isDelimiter(content)) {
       table = true
       para = false
     } else {
