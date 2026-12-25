@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { scanSource, scanRepo } from '../../scripts/check-portable.ts'
 import { claude } from '../../scripts/lib/claude.ts'
-import { testCount, testFiles } from '../../scripts/fresh-clone.ts'
+import { notRun, testCount, testFiles } from '../../scripts/fresh-clone.ts'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { chmodSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -359,7 +359,44 @@ test('A8.no-build: testFiles lists the *_test.ts files under tests/, nested ones
       'tests/a/d_test.ts.bak': '',
       'scripts/e_test.ts': '',
     },
-    (dir) => assert.deepEqual(testFiles(dir), ['tests/a/c_test.ts', 'tests/b_test.ts']),
+    (dir) => assert.deepEqual(testFiles(dir, 'tests'), ['tests/a/c_test.ts', 'tests/b_test.ts']),
+  ))
+test('A8.no-build: notRun names each *_test.ts of tests/ and scripts/tests/ that did not run, however many tests the others ran', () =>
+  scratch({ 'tests/a_test.ts': '', 'tests/n/b_test.ts': '', 'scripts/tests/c_test.ts': '' }, (dir) => {
+    assert.deepEqual(notRun(dir, ['tests/a_test.ts', 'tests/n/b_test.ts', 'scripts/tests/c_test.ts']), [])
+    // Three results again, but two of them from one file.
+    assert.deepEqual(notRun(dir, ['tests/a_test.ts', 'tests/a_test.ts', 'scripts/tests/c_test.ts']), [
+      'tests/n/b_test.ts',
+    ])
+    assert.deepEqual(notRun(dir, ['tests/a_test.ts', 'tests/n/b_test.ts']), ['scripts/tests/c_test.ts'])
+  }))
+test('A8.no-build: discovery-reporter names the files Node discovered, not the ones that tests were written in', () =>
+  scratch(
+    {
+      'lib/helper.ts': "import test from 'node:test'\nexport const wrapped = () => test('w', () => {})\n",
+      'tests/wrapped_test.ts': "import { wrapped } from '../lib/helper.ts'\nwrapped()\n",
+      'tests/empty_test.ts': '',
+      'tests/skipped_test.ts': "import test from 'node:test'\ntest('s', { skip: true }, () => {})\n",
+      'tests/importer_test.ts': "import './node_modules/hidden_test.mjs'\n",
+      // Only imported: Node's discovery skips node_modules.
+      'tests/node_modules/hidden_test.mjs': "import test from 'node:test'\ntest('h', () => {})\n",
+    },
+    (dir) => {
+      const reporter = new URL('../../scripts/lib/discovery-reporter.ts', import.meta.url).href
+      const { NODE_TEST_CONTEXT: _, ...env } = process.env
+      const r = spawnSync(process.execPath, ['--test', `--test-reporter=${reporter}`], {
+        cwd: dir,
+        encoding: 'utf8',
+        env,
+      })
+      assert.equal(r.status, 0, r.stdout + r.stderr)
+      assert.deepEqual(r.stdout.split('\n').filter(Boolean).sort(), [
+        'tests/empty_test.ts',
+        'tests/importer_test.ts',
+        'tests/skipped_test.ts',
+        'tests/wrapped_test.ts',
+      ])
+    },
   ))
 test("A8.no-build: testCount reads the last 'ℹ tests N' line of node --test's spec reporter, colored or not", () => {
   assert.equal(testCount('✔ a (1ms)\nℹ tests 12\nℹ suites 0\n'), 12)
@@ -371,17 +408,35 @@ test("A8.no-build: testCount reads the last 'ℹ tests N' line of node --test's 
 // fresh-clone.ts on a scratch repo whose committed smoke step exits `smoke`. The fake claude logs its cwd and
 // arguments, and TMPDIR is a dir of the test's own, so the clone's removal can be seen.
 const FRESH_CLONE = fileURLToPath(new URL('../../scripts/fresh-clone.ts', import.meta.url))
-for (const smoke of [0, 3]) {
+const RAN = 'fresh-clone: ok bare node --test ran every *_test.ts file'
+const MODULES = 'fresh-clone: ok bare node --test missed no module'
+const A_TEST =
+  "import test from 'node:test'\nimport assert from 'node:assert/strict'\ntest('a', () => assert.ok(true))\n"
+for (const { name, smoke = 0, files = {}, ran = RAN, modules = MODULES } of [
+  { name: 'every step passes' },
+  { name: 'the smoke step exits 3', smoke: 3 },
+  // The walk finds this file; Node's own discovery skips every node_modules.
+  {
+    name: 'a test file is not discovered',
+    files: { 'repo/tests/node_modules/b_test.ts': A_TEST },
+    ran: 'fresh-clone: FAIL bare node --test did not run tests/node_modules/b_test.ts',
+  },
+  {
+    name: 'a passing test reports a missing module on stderr',
+    files: { 'repo/tests/a_test.ts': `${A_TEST}console.error('ERR_MODULE_NOT_FOUND')\n` },
+    modules: 'fresh-clone: FAIL bare node --test printed ERR_MODULE_NOT_FOUND',
+  },
+]) {
   test(
-    `A8.no-build: fresh-clone.ts runs each step in a clone of HEAD, fails when one fails (smoke exits ${smoke}), and removes the clone`,
+    `A8.no-build: fresh-clone.ts runs each step in a clone of HEAD, fails when one fails, and removes the clone: ${name}`,
     { skip: POSIX_ONLY },
     () =>
       scratch(
         {
           'repo/package.json': '{ "type": "module" }\n',
-          'repo/tests/a_test.ts':
-            "import test from 'node:test'\nimport assert from 'node:assert/strict'\ntest('a', () => assert.ok(true))\n",
+          'repo/tests/a_test.ts': A_TEST,
           'repo/scripts/smoke.ts': `console.log('smoke cwd ' + process.cwd()); process.exitCode = ${smoke}\n`,
+          ...files,
         },
         (dir) => {
           const repo = join(dir, 'repo')
@@ -415,7 +470,7 @@ for (const smoke of [0, 3]) {
             encoding: 'utf8',
             env: { ...env, PATH: join(dir, 'bin') + delimiter + env.PATH, TMPDIR: tmp },
           })
-          assert.equal(r.status, smoke ? 1 : 0, r.stdout + r.stderr)
+          assert.equal(r.status, smoke || ran !== RAN || modules !== MODULES ? 1 : 0, r.stdout + r.stderr)
           const clone = /^smoke cwd (.+)$/m.exec(r.stdout)?.[1] ?? ''
           assert.ok(clone.startsWith(join(realpathSync(tmp), 'mtty-clone-')), clone)
           assert.equal(readFileSync(log, 'utf8'), `${clone} plugin test .\n`)
@@ -423,8 +478,9 @@ for (const smoke of [0, 3]) {
             r.stdout.split('\n').filter((l) => /^fresh-clone: (?!cloned )/.test(l)),
             [
               'fresh-clone: bare node --test ran more than 0 tests: yes (1)',
+              ran,
+              modules,
               'fresh-clone: ok node --test: exit 0',
-              'fresh-clone: ok node --test <the walked *_test.ts list>: exit 0',
               'fresh-clone: ok claude plugin test .: exit 0',
               `fresh-clone: ${smoke ? 'FAIL' : 'ok'} node scripts/smoke.ts: exit ${smoke}`,
             ],

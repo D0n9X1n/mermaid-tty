@@ -3,6 +3,7 @@ name: CI
 on:
   pull_request:
   push:
+    branches: [main]
 
 permissions:
   contents: read
@@ -29,11 +30,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 24
+          node-version: 26
       - run: npm install -g @anthropic-ai/claude-code@2.1.326
-      # check.sh currently discovers tests/ only, not scripts/tests/ or docs specs.
+      # check.sh runs every test under tests/ here, and bare node --test in a fresh clone. These are the rest.
       - id: node-tests
-        run: node --test
+        run: node --test 'scripts/tests/*_test.ts'
       - id: typecheck
         run: node scripts/typecheck.ts
       - id: docs-tooling
@@ -85,7 +86,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 24
+          node-version: 26
       - run: npm install -g @anthropic-ai/claude-code@2.1.326
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y tmux
@@ -114,7 +115,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 24
+          node-version: 26
       - id: gallery
         run: node scripts/render-gallery.ts gallery
       - id: gallery-upload

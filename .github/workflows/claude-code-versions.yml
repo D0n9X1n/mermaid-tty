@@ -31,7 +31,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 24
+          node-version: 26
       - id: untested
         env:
           VERSION: ${{ inputs.version }}
@@ -47,6 +47,8 @@ jobs:
     if: needs.list.outputs.legs != '[]'
     strategy:
       fail-fast: false
+      # At most three legs at once, usually one per OS, so a backlog leaves macOS runners for pull requests.
+      max-parallel: 3
       matrix:
         include: ${{ fromJSON(needs.list.outputs.legs) }}
     runs-on: ${{ matrix.os }}
@@ -54,7 +56,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 24
+          node-version: 26
       - run: npm install -g "@anthropic-ai/claude-code@${{ matrix.version }}"
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y tmux

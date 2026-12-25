@@ -4,11 +4,11 @@ import { readFileSync } from 'node:fs'
 import { readWorkflow } from '../docs/workflow-tree.ts'
 import { versionsErrors } from '../docs/ci-rules.ts'
 const SHA = 'a'.repeat(40)
-const NODE = `      - uses: actions/setup-node@${SHA} # v7.1.0\n        with:\n          node-version: 24\n`
+const NODE = `      - uses: actions/setup-node@${SHA} # v7.1.0\n        with:\n          node-version: 26\n`
 const VERS =
   "on:\n  schedule:\n    - cron: '41 */4 * * *'\n  workflow_dispatch:\n    inputs:\n      version:\n        required: false\n\npermissions:\n  contents: read\n  actions: read\n\njobs:\n" +
   '  list:\n    outputs:\n      legs: ${{ steps.untested.outputs.legs }}\n    steps:\n      - id: untested\n        run: |\n          gh api "repos/r/actions/artifacts" > b\n          legs="$(node scripts/cc-versions.ts list a b)"\n' +
-  '  a9:\n    needs: list\n    strategy:\n      fail-fast: false\n      matrix:\n' +
+  '  a9:\n    needs: list\n    strategy:\n      fail-fast: false\n      max-parallel: 3\n      matrix:\n' +
   '        include: ${{ fromJSON(needs.list.outputs.legs) }}\n    runs-on: ${{ matrix.os }}\n    steps:\n' +
   NODE +
   '      - run: npm install -g "@anthropic-ai/claude-code@${{ matrix.version }}"\n      - id: a9-version\n        run: node scripts/e2e/run.ts --claude-version "${{ matrix.version }}"\n' +
@@ -19,6 +19,7 @@ test('the version workflow passes, and each clause is required', () => {
     ["'41 */4 * * *'", "'41 4 * * 1'", 'schedule'],
     ['    inputs:\n      version:\n        required: false\n', '', 'version input'],
     ['fail-fast: false', 'fail-fast: true', 'fail-fast'],
+    ['max-parallel: 3', 'max-parallel: 9', 'at most three legs at once'],
     [' --claude-version "${{ matrix.version }}"', '', 'A9 per version'],
     ['contents: read\n', 'contents: write\n', 'writes nothing to the repo'],
     ['  actions: read\n', '', 'actions: read'],
