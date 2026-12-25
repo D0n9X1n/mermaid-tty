@@ -100,7 +100,7 @@ function walk(src: Source): Timeline {
 }
 
 // Reads the trimmed line t, source line n, into st. Accessibility text is not drawn, so a # or : in it is read as text.
-// Anywhere else, a # fails: Mermaid's lexer starts a comment there.
+// Anywhere else, a # fails, as does a line that starts with one %: Mermaid's lexer starts a comment there.
 function statement(st: State, t: string, n: number): void {
   if (ACC.test(t)) {
     if (!t.replace(ACC, '').trim()) {
@@ -110,7 +110,7 @@ function statement(st: State, t: string, n: number): void {
     return
   }
 
-  if (t.includes('#')) {
+  if (t.includes('#') || t.startsWith('%')) {
     stop(`syntax:${n}`)
   }
 

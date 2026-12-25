@@ -18,9 +18,9 @@ const ACC = /^(?:accTitle|accDescr)[ \t]*:/
 // An empty accTitle: or accDescr: fails: Mermaid's lexer then reads the next line as its text (12.2.0, verified).
 const ACC_BLOCK = /^accDescr[ \t]*\{(.*)$/
 // Outside accessibility text, Mermaid's lexer skips # to the line's end, has no rule for ;, and reads %% as a comment
-// even in quotes, since journey has no strings. It reads its keywords in any case and at the start of a longer word, so
-// a line that starts with one but is no statement falls back.
-const UNREAD = /[#;]|%%/
+// even in quotes, since journey has no strings, and one % as a comment at a line's start. It reads its keywords in any
+// case and at the start of a longer word, so a line that starts with one but is no statement falls back.
+const UNREAD = /[#;]|%%|^%/
 const KEYWORD = /^(?:title|section|journey|accTitle|accDescr)/i
 const MIN = dec(1)
 const MAX = dec(5)

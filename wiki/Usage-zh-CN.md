@@ -71,7 +71,7 @@ mermaid-tty 支持 Windows、macOS 和 Linux。`core/` 与 `hooks/` 中的运行
 | XY 图 | `xychart`、`xychart-beta`；可跟 `vertical` 或 `horizontal`。数值行显示 Mermaid 以柱高和折线点位置表示的数值，与 `showDataLabel` 的取值无关。 |
 | 象限图 | `quadrantChart` |
 
-关键字区分大小写。其他首行形式（包括 `flowchart-elk`）显示源码。
+首行关键字区分大小写。其他首行形式（包括 `flowchart-elk`）显示源码。
 
 只有所有语句都属于该类型支持的子集时才绘图。任何一条语句不受支持，整个代码块都会显示源码：mermaid-tty 从不只绘制图表的一部分。
 
@@ -196,8 +196,8 @@ claude --debug
 | 原因码 | 含义 |
 |---|---|
 | `unknown-type`、`fallback:<keyword>`、`disabled:<type>` | 未知首行关键字、明确只显示源码的关键字，或不支持的图表类型。 |
-| `header`、`syntax`、`syntax:<line>` | 首行形式无效，或语句超出支持的子集。 |
-| `directive` | frontmatter 之后出现的 `%%{` 不是独占一行、设置为严格 JSON 的 `init` 或 `initialize` 指令（不得含 `null`、数组、空对象或 `config` 键），或双引号外出现行内 `%%`。 |
+| `header`、`syntax`、`syntax:<line>` | 首行形式无效（包括 `sequenceDiagram` 之后还有文字），或语句超出支持的子集。 |
+| `directive` | frontmatter 之后出现的 `%%{` 不是独占一行、设置为严格 JSON 的 `init` 或 `initialize` 指令（不得含 `null`、数组、空对象或 `config` 键），或双引号外出现行内 `%%`；或流程图、类图、ER 图中只有 `%%` 的行，以及 gantt、journey、timeline 首行之前只有 `%%` 的行：Mermaid 要求 `%%` 后至少有一个字符才视为注释。 |
 | `frontmatter`、`title`、`repeat:<line>`、`repeat:header` | 不支持的 YAML 或标题形式，或标题、id、声明重复。 |
 | `config:htmlLabels` | 除取值为布尔值 `true` 的 `htmlLabels` 或 `flowchart.htmlLabels` 外的任何 `htmlLabels` 设置；Mermaid 的非 HTML 标签采用不同的文本规则。 |
 | `config:<key>` | 不在允许列表中的配置项（包括 `%%{wrap}%%` 设置的 `wrap`）、Mermaid 不接受的值类型、不支持的类似数值的配置标量，或无效的 gitGraph 主分支名称或顺序。 |
@@ -212,6 +212,7 @@ claude --debug
 | `id-collision`、`id-clash` | id 与节点、边框或内部生成的所有者 id 冲突。 |
 | `unclosed-subgraph`、`unclosed-frame`、`cluster-edge` | 块未闭合，或图布局无法放置指向簇的连线。 |
 | `invisible-label` | 无法忠实显示不可见流程图连线上的标签。 |
+| `style` | 流程图的 `style` 指向没有任何语句声明的 id，例如子图的标题。Mermaid 会为它添加一个节点。 |
 | `scope:<line>`、`mark-label:<line>` | 状态跨越不兼容的作用域，或给特殊状态标记添加了描述。 |
 | `semicolon`、`hash` | 状态图文本中的分号，或时序图 id、别名、标题、分组框标签中的井号，或 `#9829;` 这样的实体，会被解析为其他含义。时序图语句在 `;` 处拆分，消息、注释和条件文本在 `#` 处结束，与 Mermaid 一致。 |
 | `keyword`、`id`、`create`、`destroy`、`destroyed`、`inactive`、`undeclared` | 时序图消息或注释使用了关键字，或后跟空格的数字（Mermaid 会拒绝）；或不支持的生命周期或激活用法；或只出现在 `activate`、`deactivate`、`destroy` 中的 id（Mermaid 会失败）。`participant end`、`participant 42` 这样的声明可以绘制。 |
@@ -249,6 +250,7 @@ claude --debug
 
 - HTML 类字段拒绝 Mermaid 会解码、删除或改写的实体引用和标记。普通的 `Q&A`、`Q & A` 和 `a < b` 可以保持原样；HTML 标签中的 `a<b` 则不行。其他图表拒绝 Mermaid 的 `#name;`、`#123;` 实体及内部实体标记。流程图标签把十进制编码（如 `#35;`、`#9829;`）和 Mermaid 会显示的名称（如 `#quot;`）画成对应字符；未知名称、控制字符或空白编码，以及解码后成为标记的编码仍会回退。
 - 流程图把 `A <-- text --> B`（以及 `<-. .->`、`<== ==>`）画成双箭头；`<--o` 之类的混合端标记只画 Mermaid 所画的箭头端；以一段引号开头的标签如 `["a" b]` 画成 `a b`；跨多行的 `@{ … }`（首行只有 `id@{`，每行一个 `key: value`，缩进一致）；Markdown 字符串 `` "`…`" `` 画出其文字。Markdown 粗体和斜体（`**b**`、`__b__`、`*i*`、`_i_`、`***both***`）以 SGR 粗体和斜体画在 Mermaid 强调的字符上：流程图的 Markdown 字符串和 `@{ label }`，状态图的描述、转换、注释以及作为标签显示的 id，类图的标签、关系标签和注释，ER 图的别名、关系标签、子图标题和属性注释，以及思维导图标签。粗体和斜体从不表示角色，所以 mono 主题仍靠字形和端帽区分角色。其他改变文字的 Markdown 仍会回退：转义、代码片段、同种样式的嵌套，以及类名、注解或成员、ER 实体名、状态图复合状态标题中的强调。流程图标签拒绝 `fa:fa-user` 之类的图标标记和 `$$...$$` 数学公式，子图标题还拒绝字面的 `\n`。普通的 `snake_case`、`_private`、`a*b` 和 `C:\Users` 可以保持原样。除饼图和 gitGraph 外，空的 `accTitle:` 或 `accDescr:` 会回退：Mermaid 会把下一行读作其文字。类图注释中的字面 `\n` 原样显示。
+- 名称按 Mermaid 自己的读法处理。时序图参与者可以是用空格或 `-` 连接的多个单词，如 `API Gateway` 或 `web-app`，时序图关键字不区分大小写。流程图子图可以使用由多个单词组成的不带引号的标题。状态 id 在转换中不能含 `-`，因为 Mermaid 拒绝 `in-progress --> done`；请用 `state "In progress" as inProgress` 为它添加描述。在流程图中，第一个单词含 `@` 的标签，或紧跟在 `(` 之后以 `-` 开头的标签，需要加引号。甘特图任务若以日期结束，需要 `dateFormat` 语句。
 - 支持多行的字段会在 `<br>`、`<BR>`、`<br/>` 和 `<br />` 处换行。别名、边框标题等单行字段即使在 Mermaid 中支持换行，也可能回退。时间线只按小写 `<br>` 换行；饼图切片及用户旅程的任务、分区保留换行标记原文；旅程中的参与者则拒绝这些标记。标题采用保守的净化检查，任何 `<` 都会回退。
 - 关闭 HTML 标签会改变 Mermaid 的文本渲染。frontmatter 中的 `htmlLabels` 或嵌套 `*.htmlLabels` 只接受布尔值 `true`；其他值都会回退，包括加引号的 `"true"`。
 - 不同语法中的空白并非都可互换：饼图和 gitGraph 拒绝双引号外的特殊空白；思维导图和象限图拒绝首行或空白行中的特殊空白。使用普通空格和制表符作为分隔符最稳妥。

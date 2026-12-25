@@ -31,6 +31,12 @@ const cleanup = (t: string): string =>
     .replace(/\r\n?/g, '\n')
     .replace(/<(\w+)([^>]*)>/g, (_, tag: string, attrs: string) => `<${tag}${attrs.replace(/="([^"]*)"/g, "='$1'")}>`)
 
+// Mermaid's cleanupComments drops a %% line only when a character follows the %%, so a line that is only %% reaches the
+// type's own lexer. These read it: flowchart as a node, a class body as a member, ER as an error. gantt, journey and
+// timeline skip it, but not before their header. Every other type skips it anywhere.
+const BARE_READ = /^\s*(?:flowchart|graph|classDiagram|erDiagram)/
+const BARE_FIRST = /^\s*(?:gantt|journey|timeline)/
+
 export function readSource(text: string): Source | Fail {
   const src = scanSource(text)
   if (isFail(src)) {
@@ -96,6 +102,8 @@ export function scanSource(text: string): Source | Fail {
   // Each init directive's settings, in order, and whether a %%{wrap}%% was seen.
   const inits: Record<string, Scalar>[] = []
   let wrap = false
+  // The first line that is only %%, or -1.
+  let bare = -1
   for (let i = start; i < all.length; i++) {
     const line = all[i]!
     const t = line.trimStart()
@@ -118,6 +126,7 @@ export function scanSource(text: string): Source | Fail {
     }
 
     if (t === '' || t.startsWith('%%')) {
+      bare = bare < 0 && t === '%%' ? i : bare
       continue
     }
 
@@ -141,6 +150,10 @@ export function scanSource(text: string): Source | Fail {
   const [head, ...lines] = kept
   if (!head || lines.length === 0) {
     return fail('empty')
+  }
+
+  if (bare >= 0 && (BARE_READ.test(head.text) || (bare < head.n - 1 && BARE_FIRST.test(head.text)))) {
+    return fail('directive')
   }
 
   if (oddWhitespace([all[head.n - 1]!.trimStart(), ...all.slice(head.n)])) {

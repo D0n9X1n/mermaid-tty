@@ -527,3 +527,27 @@ test("X4: non-ASCII whitespace falls back where Mermaid 12.2.0's lexer for the h
     assert.equal(JSON.stringify(a).length, JSON.stringify(b).length, JSON.stringify(odd))
   }
 })
+
+// Mermaid drops a %% line only when a character follows the %%; what is left reaches each type's own lexer.
+test('A5.errors: a line that is only %% falls back where Mermaid reads it, and is a comment where it skips it', () => {
+  for (const s of [
+    'flowchart LR\nA\n%%\nB',
+    '%%\ngraph LR\nA',
+    'erDiagram\n%%\nA',
+    'classDiagram\nclass A {\n  %%\n}',
+    '%%\ngantt\nA :1d',
+    '%%\njourney\na: 3: Me',
+    '%%\ntimeline\n2001 : a',
+  ]) {
+    assert.deepEqual(readSource(s), { reason: 'directive' }, s)
+  }
+
+  for (const s of [
+    'sequenceDiagram\n%%\nA->>B: x',
+    '%%\nstateDiagram-v2\nA',
+    'gantt\n%%\nA :1d',
+    'flowchart LR\n%% \nA',
+  ]) {
+    assert.equal((readSource(s) as Source).lines.length, 1, s)
+  }
+})

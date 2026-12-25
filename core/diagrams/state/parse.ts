@@ -15,10 +15,13 @@ const HEADER = /^stateDiagram(?:-v2)?$/
 // --), and not root, the id of the document Mermaid draws no node for.
 const WORD = String.raw`[\p{L}\p{N}_]`
 const ID = String.raw`(?!root(?![\p{L}\p{N}_-]))${WORD}(?:[\p{L}\p{N}_-]*${WORD})?`
+// An id where a transition, a description or a line of its own names it. It has no -: Mermaid's lexer reads one only
+// after state, so in-progress --> done is an error there.
+const NAMED = String.raw`(?!root(?!${WORD}))${WORD}+`
 // A :::name class after an id or [*]; it draws nothing.
 const CLASS = String.raw`(?::::\w+)?`
 // One end of a transition: [*] (a start or end mark) or an id.
-const END = String.raw`(\[\*\]|${ID})${CLASS}`
+const END = String.raw`(\[\*\]|${NAMED})${CLASS}`
 // A pattern that must match a whole trimmed line.
 const re = (s: string) => new RegExp(`^(?:${s})$`, 'u')
 // A composite's opener: state id {, or state "description" as id {.
@@ -47,15 +50,17 @@ const ROOT_ONLY = re(
 )
 // An accDescr {…} block's opener; its text runs to its first }, which must end its line.
 const ACC_BLOCK = re(String.raw`accDescr\s*\{(.*)`)
-// A line that starts with a keyword, in any case, even one that starts a longer word, but reads as none of its
-// statements.
-const KEYWORD = /^(?:direction|state|note|hide|scale|class|style|click|acc(?:title|descr))/i
+// A keyword of Mermaid's lexer where a token starts, in any case: state, note and the like before a space or the line's
+// end; click, href and default as whole words; accTitle and accDescr before a : or {. A line that starts with one but
+// reads as none of its statements fails, and so does a transition to one.
+const KEYWORD =
+  /^(?:(?:state|stateDiagram|stateDiagram-v2|note|scale|class|classDef|style)(?:\s|$)|(?:click|href|default)(?!\w)|hide empty description(?!\w)|acctitle\s*:|accdescr\s*[:{])/i
 // A transition: from --> to, and an optional : label.
 const EDGE = re(String.raw`${END}\s*-->\s*${END}(?:\s*:(.*))?`)
 // A bare id, which declares a state.
-const BARE = re(String.raw`(${ID})${CLASS}`)
+const BARE = re(String.raw`(${NAMED})${CLASS}`)
 // A description: id : text.
-const DESCR = re(String.raw`(${ID})${CLASS}\s*:(.*)`)
+const DESCR = re(String.raw`(${NAMED})${CLASS}\s*:(.*)`)
 
 // One statement as pass 1 reads it, with its source line n. text: what it draws (a description or title, a transition's
 // label, a note's lines), as written until pass 1 checks it.
@@ -261,6 +266,10 @@ function statement(t: string, n: number): Stmt | null {
   }
 
   if ((m = EDGE.exec(t))) {
+    if (KEYWORD.test(t.slice(t.indexOf('-->') + 3).trimStart())) {
+      return null
+    }
+
     const ok = m[3] === undefined || COLON_TEXT.test(unentity(m[3]))
     return ok ? { n, kind: 'edge', from: m[1]!, to: m[2]!, text: m[3] ?? null } : null
   }
@@ -341,8 +350,9 @@ function walk(stmts: Stmt[], composites: Map<string, string>): Omit<Graph, 'titl
   const clusters: GCluster[] = []
   const edges: GEdge[] = []
   const open: Frame[] = []
-  // The root's direction, and the count of transitions so far, which names the next.
-  let dir: Dir = 'TB'
+  // The root's direction, the first the source gives (a composite's is its last), and the count of transitions so far,
+  // which names the next.
+  let dir: Dir | null = null
   let t = 0
   const body = () => open.at(-1)?.cluster.id ?? ''
   const scope = (): GCluster | null => {
@@ -480,7 +490,7 @@ function walk(stmts: Stmt[], composites: Map<string, string>): Omit<Graph, 'titl
         if (c) {
           c.dir = s.dir
         } else {
-          dir = s.dir
+          dir ??= s.dir
         }
 
         return null
@@ -568,6 +578,11 @@ function walk(stmts: Stmt[], composites: Map<string, string>): Omit<Graph, 'titl
     if (f) {
       return f
     }
+
+    // Mermaid breaks this title at a literal \n, where it shows a state's own text as written.
+    if (c.title.includes('\\n')) {
+      return fail('newline')
+    }
   }
   // A state with no description shows its id, a markdown HTML label too: its bold and italic draw as styled says.
   for (const d of nodes.values()) {
@@ -590,7 +605,7 @@ function walk(stmts: Stmt[], composites: Map<string, string>): Omit<Graph, 'titl
     return fail('id-collision')
   }
 
-  return { dir, nodes: [...nodes.values()].map((d, i) => node(d, i, descrs.get(d.id))), edges, clusters }
+  return { dir: dir ?? 'TB', nodes: [...nodes.values()].map((d, i) => node(d, i, descrs.get(d.id))), edges, clusters }
 }
 
 // The model src declares, or why it cannot be drawn: 'header' (not stateDiagram or stateDiagram-v2, alone); pass 1's

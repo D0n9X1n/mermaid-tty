@@ -33,8 +33,11 @@ const re = (s: string) => new RegExp(`^${s}$`, 'u')
 const TITLE = /^title[ \t]+(.+)$/
 const AXIS = re(String.raw`([xy])-axis[ \t]+(${TEXT})(?:[ \t]*-->[ \t]*(${TEXT}))?`)
 const QUAD = re(String.raw`quadrant-([1-4])[ \t]+(${TEXT})`)
-// A point: its text, an optional :::name, a colon and [x, y].
-const POINT = re(String.raw`(${TEXT})(?::::[\w-]+)?[ \t]*:[ \t]*\[[ \t]*${COORD}[ \t]*,[ \t]*${COORD}[ \t]*\]`)
+// A point: its text, an optional :::name, a colon and [x, y]. Mermaid's lexer rejects [0,1], with no space after an x
+// of 0.
+const POINT = re(
+  String.raw`(${TEXT})(?::::[\w-]+)?[ \t]*:[ \t]*\[[ \t]*(?!0,[^ \t])${COORD}[ \t]*,[ \t]*${COORD}[ \t]*\]`,
+)
 // A keyword, in any case, where a run of ASCII letters starts: Mermaid's lexer ignores case, and reads Titled as title.
 const KEYWORD = /(?:^|[^A-Za-z])(?:title|x-axis|y-axis|quadrant-[1-4]|classdef|quadrantchart)/i
 // Parsed and ignored: classDef; accTitle: and accDescr:, to the line's end; accDescr {, to its first }.

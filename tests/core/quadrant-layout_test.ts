@@ -141,3 +141,9 @@ test('A5: classDef, :::name, accTitle, accDescr and config are ignored; a frontm
   const t = text((explain(src, { columns: 30, theme: 'mono' }) as any).drawing)
   assert.deepEqual([t[0], t.at(-1)], ['Plan', '1 Point A (0.9, 0.0)'])
 })
+
+test('A5.errors: a point at x 0 needs a space after its comma, as in Mermaid', () => {
+  assert.deepEqual(X('A: [0,1]', 80), { reason: 'syntax:2' })
+  assert.equal(X('A: [0, 1]', 80).reason, undefined)
+  assert.equal(X('A: [0.5,0]', 80).reason, undefined)
+})

@@ -71,7 +71,7 @@ The diagram type comes from the block's first line, after any frontmatter and `%
 | XY chart | `xychart`, `xychart-beta`; optionally `vertical` or `horizontal`. The value rows show the values Mermaid encodes as bar heights and line points, whatever `showDataLabel` is. |
 | Quadrant chart | `quadrantChart` |
 
-Keywords are case-sensitive. Any other header, `flowchart-elk` included, shows its source.
+Header keywords are case-sensitive. Any other header, `flowchart-elk` included, shows its source.
 
 A block is drawn only if every statement in it is in its type's supported subset. If one statement isn't, the whole block shows its source: mermaid-tty never draws part of a diagram.
 
@@ -196,8 +196,8 @@ Reason codes can carry a source line suffix, such as `html:3`; line numbers coun
 | Reason | Meaning |
 |---|---|
 | `unknown-type`, `fallback:<keyword>`, `disabled:<type>` | Unknown header, explicitly source-only keyword, or unsupported diagram type. |
-| `header`, `syntax`, `syntax:<line>` | Invalid header form, or a statement outside the supported subset. |
-| `directive` | `%%{` after frontmatter that is not a whole-line `init` or `initialize` directive with strict JSON settings (no `null`, array, empty object or `config` key); or inline `%%` outside double quotes. |
+| `header`, `syntax`, `syntax:<line>` | Invalid header form (text after `sequenceDiagram` included), or a statement outside the supported subset. |
+| `directive` | `%%{` after frontmatter that is not a whole-line `init` or `initialize` directive with strict JSON settings (no `null`, array, empty object or `config` key); or inline `%%` outside double quotes; or a line that is only `%%`, in a flowchart, class or ER diagram, or before a gantt, journey or timeline header: Mermaid needs a character after `%%` to read a comment. |
 | `frontmatter`, `title`, `repeat:<line>`, `repeat:header` | Unsupported YAML or title form, duplicate title, id or declaration. |
 | `config:htmlLabels` | An `htmlLabels` setting other than `htmlLabels` or `flowchart.htmlLabels` set to boolean `true`; Mermaid's non-HTML labels follow different text rules. |
 | `config:<key>` | A config setting not on the allowlist (`wrap` from `%%{wrap}%%` included), a value of a type Mermaid rejects, an unsupported numeric-looking config scalar, or an invalid gitGraph main-branch name or order. |
@@ -212,6 +212,7 @@ Reason codes can carry a source line suffix, such as `html:3`; line numbers coun
 | `id-collision`, `id-clash` | An id collides with a node, frame or internally generated owner id. |
 | `unclosed-subgraph`, `unclosed-frame`, `cluster-edge` | An unclosed block, or an edge to a cluster the graph layout cannot place. |
 | `invisible-label` | A label on an invisible flowchart edge cannot be shown faithfully. |
+| `style` | A flowchart `style` for an id that nothing declares, such as a subgraph's title. Mermaid adds a node for it. |
 | `scope:<line>`, `mark-label:<line>` | A state crosses incompatible scopes, or a special state mark is given a description. |
 | `semicolon`, `hash` | A semicolon in state text, or a hash in a sequence id, alias, title or box label, or an entity such as `#9829;`, would be parsed differently. Sequence statements split at `;`, and a `#` ends message, note and condition text, as in Mermaid. |
 | `keyword`, `id`, `create`, `destroy`, `destroyed`, `inactive`, `undeclared` | A sequence message or note naming a keyword, or a number followed by a space, which Mermaid rejects; or unsupported lifecycle or activation use; or an id only `activate`, `deactivate` or `destroy` names, on which Mermaid fails. Declarations such as `participant end` or `participant 42` draw. |
@@ -249,6 +250,7 @@ If you see `internal-error`, report it with the diagram's source on the [GitHub 
 
 - HTML-style fields reject entity references and markup that Mermaid decodes, removes or rewrites. Ordinary `Q&A`, `Q & A` and `a < b` can stay literal; `a<b` cannot in an HTML label. Other diagrams reject Mermaid's `#name;`/`#123;` entities and internal entity markers. Flowchart labels draw a decimal code, such as `#35;` or `#9829;`, and a name Mermaid shows, such as `#quot;`, as its character; an unknown name, a control or whitespace code, and a code that decodes to markup still fall back.
 - Flowchart labels draw `A <-- text --> B` (also `<-. .->` and `<== ==>`) with two heads, mixed end marks such as `<--o` with only the head Mermaid draws, a label that starts with one quoted part such as `["a" b]` as `a b`, an `@{ … }` split over lines, opened by a line that is only `id@{`, with one `key: value` per line at one indent, and a Markdown string `` "`…`" `` as its text. Markdown bold and italic (`**b**`, `__b__`, `*i*`, `_i_`, `***both***`) draw in SGR bold and italic on exactly the characters Mermaid emphasises: in flowchart Markdown strings and `@{ label }`, state descriptions, transitions, notes and ids shown as labels, class labels, relation labels and notes, ER aliases, relation labels, subgraph titles and attribute comments, and mindmap labels. Bold and italic never stand for a role, so mono still tells roles apart by glyphs and caps. Other Markdown that changes the text still falls back: escapes, code spans, a style nested in itself, and emphasis in a class name, annotation or member, an ER entity name or a state composite title. Flowchart labels reject icon tokens such as `fa:fa-user` and `$$...$$` math, and a subgraph title also rejects a literal `\n`. Ordinary `snake_case`, `_private`, `a*b` and `C:\Users` can remain literal. An empty `accTitle:` or `accDescr:` falls back in every type except pie and gitGraph: Mermaid reads the next line as its text. A literal `\n` in a class note stays as written.
+- Names follow Mermaid's own reading. A sequence participant may be several words joined by a space or a `-`, as `API Gateway` or `web-app`, and sequence keywords work in any case. A flowchart subgraph may have an unquoted title of several words. A state id has no `-` in a transition, as Mermaid rejects `in-progress --> done`; give it a description with `state "In progress" as inProgress`. In a flowchart, quote a label with an `@` in its first word, or one that starts with `-` right after a `(`. A gantt task needs a `dateFormat` statement to end at a date.
 - Supported multiline fields split `<br>`, `<BR>`, `<br/>` and `<br />`. One-line fields, such as aliases and frame titles, may reject them even when Mermaid supports them. Timeline splits only lowercase `<br>`; pie slices and journey tasks/sections keep breaks literal; journey actors reject them. Titles are conservatively checked for sanitization, so any `<` falls back.
 - Turning HTML labels off changes Mermaid's text rendering. Any frontmatter `htmlLabels` or nested `*.htmlLabels` value other than boolean `true` falls back, even a quoted `"true"`.
 - Whitespace is not interchangeable in every grammar: pie and gitGraph reject unusual whitespace outside double quotes; mindmap and quadrant reject it in headers and blank lines. Ordinary spaces and tabs are the safest separators.

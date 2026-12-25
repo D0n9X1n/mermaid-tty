@@ -63,13 +63,11 @@ test('A2: a note sits left of or right of one participant, or over one or two; s
     note('over', ['A', 'B'], 'c: d<br/>e'),
   ])
 })
-test('A5.errors: only over takes two participants; Note is case-sensitive and needs its colon and one space in left of', () => {
+test('A5.errors: only over takes two participants; a note needs its colon and one space in left of', () => {
   const bad = [
     'Note left of A,B: n',
     'Note right of A, B: n',
     'Note over A,B,C: n',
-    'note over A: n',
-    'NOTE over A: n',
     'Note over A',
     'Note left  of A: n',
   ]
@@ -179,7 +177,7 @@ test('A2: message text runs from the first colon after the target and keeps late
   )
 })
 test('A5.errors: a message needs one id at each end of an unbroken arrow, at most one of + and -, and its colon', () => {
-  const bad = ['A - >> B: x', 'A->>B x', 'A->>+-B: x', 'A->>B C: x', 'A B->>C: x', '->>B: x']
+  const bad = ['A - >> B: x', 'A->>B x', 'A->>+-B: x', 'A  B->>C: x', 'A--B->>C: x', '->>B: x']
   assert.deepEqual(
     bad.map((t) => [t, P(t)]),
     bad.map((t) => [t, { reason: 'syntax:2' }]),
@@ -246,7 +244,7 @@ test('A5.errors: an accDescr block must close with a } that ends its line; accTi
     bad.map(([t, r]) => [t, { reason: r }]),
   )
 })
-test('A5.errors: forms outside the subset fall back as syntax at their source line: half arrows, (), link, links, properties, details, par_over, keywords in another case, multi-word ids', () => {
+test('A5.errors: forms outside the subset fall back as syntax at their source line: half arrows, (), link, links, properties, details, par_over', () => {
   const bad = [
     'A-|\\B: half',
     'A--|/B: half',
@@ -259,13 +257,7 @@ test('A5.errors: forms outside the subset fall back as syntax at their source li
     'properties A: {"k": "v"}',
     'details A: x',
     'par_over x\nA->>B: y\nend',
-    'Loop x\nA->>B: y\nend',
-    'ALT x\nA->>B: y\nend',
-    'Participant A',
-    'Actor A',
-    'Title X',
     'titled X',
-    'Alice Smith->>Bob: hi',
   ]
   assert.deepEqual(
     bad.map((t) => [t, P(t)]),
@@ -635,4 +627,66 @@ test('A5.errors: a message or note id that is a number before a space fails id',
     ['1a', 'A1', 'v1.2'].map((id) => P(`${id}->>B: x`).items[0]),
     ['1a', 'A1', 'v1.2'].map((id) => msg(id, 'B', 'x')),
   )
+})
+
+// Mermaid's lexer ignores the case of its keywords.
+test('A2: a keyword in any case reads as in lower case', () => {
+  const upper =
+    'Participant A AS Alice\nACTOR B\nTitle T\nAutoNumber\nNOTE Over A,B: n\nLOOP x\nA->>B: y\nEnd\nActivate A'
+  const lower =
+    'participant A as Alice\nactor B\ntitle T\nautonumber\nNote over A,B: n\nloop x\nA->>B: y\nend\nactivate A'
+  assert.deepEqual(P(upper), P(lower))
+  assert.deepEqual(P('A-XB: bye').items, [msg('A', 'B', 'bye', { head: 'cross' })])
+})
+test('A2: an id may be several words, joined by a - or a space each, wherever one is named', () => {
+  const m = P(
+    'participant web-app as Web\nparticipant API Gateway\nweb-app->>+API Gateway: x\nNote over web-app,API Gateway: n\nAPI Gateway-->>-web-app: y\nA->>B C : z',
+  )
+  assert.deepEqual(m.participants, [part('web-app', 'participant', 'Web'), part('API Gateway'), part('A'), part('B C')])
+  assert.deepEqual(m.items[1], note('over', ['web-app', 'API Gateway'], 'n'))
+  assert.deepEqual(P('web-app-xB: x').items, [msg('web-app', 'B', 'x', { head: 'cross' })])
+})
+test('A5.errors: an id of several words falls back where Mermaid reads part of it as something else', () => {
+  for (const [body, why] of [
+    // -x is an arrow, in any case.
+    ['web-xray->>B: x', 'syntax:2'],
+    ['A->>web-Xray: x', 'syntax:2'],
+    // A keyword or a number that starts the id, up to a space.
+    ['end user->>B: x', 'keyword'],
+    ['A->>end-user: x', 'keyword'],
+    ['link svc->>B: x', 'keyword'],
+    ['left of->>B: x', 'keyword'],
+    ['42 svc->>B: x', 'id'],
+    // Mermaid takes the whole line as the id.
+    ['participant API Gateway as G', 'syntax:2'],
+  ] as const) {
+    assert.deepEqual(P(body), { reason: why }, body)
+  }
+
+  assert.equal(P('The end->>42-svc: x').participants.length, 2)
+})
+test('A5.errors: text after the header is a statement to Mermaid, so it falls back; a comment is not one', () => {
+  const S = (header: string) => parseSequence(readSource(`${header}\nA->>B: x`) as Source)
+  for (const h of ['sequenceDiagram autonumber', 'sequenceDiagram title T', 'sequenceDiagram TB', 'sequenceDiagram:']) {
+    assert.deepEqual(S(h), { reason: 'header' }, h)
+  }
+
+  assert.deepEqual(S('sequenceDiagram # note'), S('sequenceDiagram'))
+})
+test('A5.errors: math falls back where Mermaid typesets it, and stays as written in a title and a box label', () => {
+  for (const body of [
+    'A->>B: $$x^2$$',
+    'Note over A: a $$x$$ b',
+    'loop $$n$$\nA->>B: x\nend',
+    'participant A as $$x$$',
+  ]) {
+    assert.deepEqual(P(body), { reason: 'math' }, body)
+  }
+
+  assert.equal(P('A->>B: costs $5 or $$').items.length, 1)
+  assert.equal(P('title $$x$$\nA->>B: x').title, '$$x$$')
+})
+test('A2: title: is a title too, with a space after its colon', () => {
+  assert.equal(P('title: Login\nA->>B: x').title, 'Login')
+  assert.deepEqual(P('title:Login\nA->>B: x'), { reason: 'syntax:2' })
 })

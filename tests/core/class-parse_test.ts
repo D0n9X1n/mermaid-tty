@@ -11,6 +11,7 @@ test('A5: classes, labels, generics, annotations and members, as Mermaid shows t
     [
       'class Animal',
       'class Square~Shape~',
+      'class Shape',
       '<<interface>> Shape',
       'class Duck["Mallard"] {',
       '  <<service>>',
@@ -96,7 +97,8 @@ test('A5.errors: unsupported, malformed and repeated statements fall back with t
     ['class X\nnamespace A.B {\nclass C\n}', 'syntax:3'],
     ['class A\nA', 'syntax:3'],
     ['class A {\n+x', 'syntax:2'],
-    ['<<interface>> A\n<<service>> A', 'repeat:3'],
+    ['<<interface>> A\nclass A', 'syntax:2'],
+    ['class A\n<<interface>> A\n<<service>> A', 'repeat:4'],
     ['class A["x"]\nclass A["y"]', 'repeat:3'],
     ['class Box~int~\nclass Box~str~', 'repeat:3'],
   ] as const) {
@@ -186,7 +188,7 @@ test('A5.errors: a #…; entity in any drawn text falls back; a lone # is text, 
   const m = P('class A["C# 1"]\nA : #count\nclassDef hot fill:#f00;\nstyle A fill:#f9f;')
   assert.deepEqual([m.classes[0].label, m.classes[0].members[0].text], ['C# 1', '#count'])
 })
-test('A5.errors: headers are case-sensitive and alone; a keyword in another case or starting a longer word falls back', () => {
+test('A5.errors: headers are case-sensitive and alone; a keyword in another case starts no statement', () => {
   for (const [src, why] of [
     ['classdiagram\nclass A', 'header'],
     ['classDiagram LR\nclass A', 'header'],
@@ -195,7 +197,6 @@ test('A5.errors: headers are case-sensitive and alone; a keyword in another case
       'Class A',
       'classes A',
       'Note "x"',
-      'notebook --> A',
       'Direction RL',
       'direction rl',
       'Style A fill:#f9f',
@@ -322,7 +323,7 @@ test('A5.errors (3): an annotation is one word and :::name one word, neither a k
     assert.deepEqual(S(body), { reason: 'syntax:3' }, body)
   }
 
-  const m = P('class A ::: hot\nclass B << iface >> {\n+x\n}\n<<I_1>> C\nclass D {\n<<two words>>\n}')
+  const m = P('class A ::: hot\nclass B << iface >> {\n+x\n}\nclass C\n<<I_1>> C\nclass D {\n<<two words>>\n}')
   assert.deepEqual(
     m.classes.map((c: any) => c.annot),
     [null, 'iface', 'I_1', 'two words'],
@@ -545,4 +546,57 @@ test('X3.emphasis: a class relation label reads each <br> as a newline: a block 
   assert.deepEqual(P('A --> B : a<br>- **b**'), { reason: 'markdown' })
   assert.equal(P('A --> B : **a<br>b**').relations[0].label, emphasize('**a<br>b**', true))
   assert.equal(P('class A\nnote for A "a<br>- **b**"').notes[0].text, emphasize('a<br>- **b**'))
+})
+
+// Mermaid's lexer is case-sensitive here and ends a keyword at a word boundary, so a longer word is a name.
+test('A5: a class name that only starts with a keyword is a name', () => {
+  const names = [
+    'Classroom',
+    'LinkedList',
+    'Notebook',
+    'notebook',
+    'classy',
+    'StyleSheet',
+    'callbacks',
+    'Note',
+    'Class',
+  ]
+  assert.deepEqual(
+    P(names.map((x) => `${x} --> A`).join('\n')).classes.map((c: any) => c.id),
+    [names[0], 'A', ...names.slice(1)],
+  )
+})
+test('A5.errors: an id with a keyword where a token starts in it falls back', () => {
+  for (const body of [
+    'B --> note',
+    'my-note --> B',
+    'B --> call',
+    'link --> B',
+    'A --> _self',
+    'é-class --> B',
+    '`note` --> B',
+  ]) {
+    assert.deepEqual(P(body), { reason: 'syntax:2' }, body)
+  }
+
+  assert.equal(P('`my note` --> B').classes[0].id, 'my note')
+})
+test('A5: -- is always a line, so a third - starts the next name; no name holds one', () => {
+  const m = P('A---B')
+  assert.deepEqual(
+    m.classes.map((c: any) => c.id),
+    ['A', '-B'],
+  )
+  for (const body of ['A---> B', 'class A--B']) {
+    assert.deepEqual(P(body), { reason: 'syntax:2' }, body)
+  }
+})
+test('A5: an empty { } on its class line, or over two lines, is a class with no members, but not after a :::name', () => {
+  for (const body of ['class A {}', 'class A{ }', 'class A {\n}', 'class A["L"] {}', 'class A <<x>> {}']) {
+    assert.deepEqual(P(`${body}\nA --> B`).classes[0].members, [], body)
+  }
+
+  assert.deepEqual(P('class A:::x {}'), { reason: 'syntax:2' })
+  assert.deepEqual(P('class A:::x {\n}'), { reason: 'syntax:3' })
+  assert.equal(P('class A:::x {\n+y\n}').classes[0].members.length, 1)
 })

@@ -742,7 +742,7 @@ test('A1: an id the lexer of Mermaid reads as itself still draws: styleX, endpoi
     'subgraph end.x\nB\nend',
     'subgraph end [t]\nB\nend',
     'subgraph call[t]\nB\nend',
-    'A-->B\nstyle styleX fill:#f00',
+    'styleX-->B\nstyle styleX fill:#f00',
     'A-->B\nclassDef default fill:#f00',
     'A-->B\nclick A call cb()',
     'ā --> B',
@@ -800,4 +800,36 @@ test('A5.errors: a backslash before a #…; code in a Markdown string or @{ labe
     bad.map((s) => [s, P(`flowchart TD\n${s}`)]),
     bad.map((s) => [s, { reason: 'markdown' }]),
   )
+})
+
+const LR = (body: string) => P(`flowchart LR\n${body}`)
+test('A5.errors: a style for an id nothing declares falls back, since Mermaid adds a node for it; declared later is fine', () => {
+  assert.deepEqual(LR('A-->B\nstyle C fill:#f00'), { reason: 'style' })
+  assert.deepEqual(LR('subgraph S [T]\nA\nend\nstyle T fill:#f00'), { reason: 'style' })
+  assert.equal(LR('style B fill:#f00\nA-->B').nodes.length, 2)
+  assert.equal(LR('subgraph S [T]\nA\nend\nstyle S fill:#f00').clusters.length, 1)
+})
+test('A5.errors: an x or o right before a link is its end mark, not an id', () => {
+  for (const s of ['x-->C', 'o---C', 'x==>C', 'o-.->C', 'x-- t -->C', '1x-->C', 'A & x-->C', '数x-->C']) {
+    assert.deepEqual(LR(s), { reason: 'syntax:2' }, s)
+  }
+
+  for (const s of ['x --> C', 'box-->C', 'x[1]-->C', 'x & y-->C', 'x~~~C']) {
+    assert.equal(LR(s).reason, undefined, s)
+  }
+})
+test('A5.errors: an unquoted label Mermaid lexes as something else falls back; quoted or after a space, it draws', () => {
+  for (const s of ['A[u@x.com]', 'A --> B(u@x)', 'A -->|u@x| B', 'A(-5)', 'A((-5))', 'subgraph S [/api]\nA\nend']) {
+    assert.deepEqual(LR(s), { reason: 'syntax:2' }, s)
+  }
+
+  for (const s of ['A["u@x.com"]', 'A[to u@x.com]', 'A[-5]', 'A( -5)', 'A(((-5)))', 'A([-5])', 'A -->|to u@x| B']) {
+    assert.equal(LR(s).reason, undefined, s)
+  }
+})
+test('A5.errors: a linkStyle for an edge not declared yet, or a class directive with more than one name, falls back', () => {
+  assert.deepEqual(LR('A-->B\nlinkStyle 1 stroke:#f00'), { reason: 'syntax:3' })
+  assert.deepEqual(LR('A-->B\nlinkStyle 0,1 stroke:#f00'), { reason: 'syntax:3' })
+  assert.deepEqual(LR('A-->B\nclass A hot warm'), { reason: 'syntax:3' })
+  assert.equal(LR('A-->B\nlinkStyle 0 stroke:#f00\nlinkStyle default stroke:#f00').edges.length, 1)
 })

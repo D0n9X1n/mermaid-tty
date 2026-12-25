@@ -284,3 +284,9 @@ test("X4: whitespace Mermaid 12.2.0's Langium lexer rejects (U+00A0 and other no
 
   assert.equal(P(' gitGraph\ncommit id: "a"').events.at(-1).id, 'a') // before the header, Mermaid's trimStart drops it
 })
+
+test('A5.errors: an = in an id, tag or branch name falls back, since Mermaid shows it as &equals;', () => {
+  for (const s of ['commit id: "v=1"', 'commit tag: "a=b"']) {
+    assert.deepEqual(P(`gitGraph\n${s}`), { reason: 'entity:2' }, s)
+  }
+})
