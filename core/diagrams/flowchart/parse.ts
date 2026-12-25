@@ -76,7 +76,8 @@ type Block = { cluster: GCluster; ids: string[] }
 // What the statements so far declare: nodes by id, in first-mention order; edges in source order; clusters in the order
 // their subgraphs open; the subgraphs still open, innermost last; the cluster that took each id a closed subgraph's
 // block mentions; the line of an accDescr { whose } has not come, else null; what ends the statement being read: ';'
-// right after its text, else a line break (misread's rest); and the ids style statements name.
+// right after its text, else a line break (misread's rest); whether a space comes before that; and the ids style
+// statements name.
 type State = {
   nodes: Map<string, Decl>
   edges: GEdge[]
@@ -85,6 +86,7 @@ type State = {
   parent: Map<string, string>
   descr: number | null
   tail: string
+  spaced: boolean
   styled: Set<string>
 }
 
@@ -108,10 +110,11 @@ export function parseFlowchart(src: Source): Graph | Fail {
     parent: new Map(),
     descr: null,
     tail: '\n',
+    spaced: false,
     styled: new Set(),
   }
   for (const { n, text } of joinData(src.lines)) {
-    const f = line(text.trim(), st, n)
+    const f = line(text, st, n)
     // A step that fails 'syntax' fails with its statement's source line.
     if (f) {
       return f.reason === 'syntax' ? fail(`syntax:${n}`) : f
@@ -156,13 +159,14 @@ export function parseFlowchart(src: Source): Graph | Fail {
   return g
 }
 
-// Reads trimmed source line n into st: null, or why it fails. In an open accDescr {…} block, the line is text up to its
+// Reads source line n, text, into st: null, or why it fails. In an open accDescr {…} block, the line is text up to its
 // first }, after which it reads on. As Mermaid's lexer reads them, an accTitle: or accDescr: statement runs to the
 // line's end and accDescr { opens a block, wherever a statement starts; and elsewhere, a line where it finds `direction
 // X` is only that statement: there, it sets the innermost open subgraph's direction, TD as TB. Where a block closes,
 // the rest of the line reads as a line of its own. One pass, left to right, from p: no recursion, so a line of many
 // blocks cannot overflow the stack, and time linear in the line's length.
-function line(t: string, st: State, n: number): Fail | null {
+function line(text: string, st: State, n: number): Fail | null {
+  const t = text.trim()
   // The start of the line's last direction X: the rest of the line from p has one iff lastDir >= p. No match of DIR_IN
   // can overlap another, so matchAll finds every start.
   let lastDir = -1
@@ -218,7 +222,8 @@ function line(t: string, st: State, n: number): Fail | null {
 
     const end = runEnd(t, p)
     const s = t.slice(p, end).trim()
-    st.tail = t[end] === ';' && !/\s$/.test(t.slice(p, end)) ? ';' : '\n'
+    st.spaced = /\s$/.test(end < t.length ? t.slice(p, end) : text)
+    st.tail = t[end] === ';' && !st.spaced ? ';' : '\n'
     const f = s ? stmt(s, st) : null
     if (f) {
       return f
@@ -290,38 +295,58 @@ function directiveMisread(s: string, tail: string): boolean {
   )
 }
 
-// A styling statement whole, in the forms Mermaid's grammar takes. style and classDef need styles: property: value
-// pairs with commas between, a comma in a value written \\,. linkStyle needs edge numbers with no space between, or
-// default, then a curve, styles or both. click needs one space, an id, then a link or a callback. class is read by
-// directiveMisread. WORDS are its lexer's keywords, which no value and no callback can be.
-const WORDS =
-  'default|linkStyle|interpolate|classDef|class|click|href|graph|flowchart|flowchart-elk|swimlane-beta|subgraph|end|call|v' +
-  '|_self|_blank|_parent|_top'
-const VALUE = String.raw`(?:[\w #.%+!?'&*/:]|\\,|-(?![-.>]))*`
-const STYLES = String.raw`-?[A-Za-z][\w-]*\s*:${VALUE}(?:,\s*-?[A-Za-z][\w-]*\s*:${VALUE})*`
-const TIP = String.raw`(?:\s+"[^"]+")?`
-const LINK = String.raw`(?:href\s*)?"[^"]+"${TIP}(?:\s+_(?:self|blank|parent|top))?`
-const CALLBACK = String.raw`call\s+[^(\s"][^("]*\([^()]*\)${TIP}|(?!(?:${WORDS})(?![\w-]))[^\s"()]+(?:\s*"[^"]+")?`
-const DIRECTIVE_FORM = new RegExp(
-  String.raw`^(?:(?:style|classDef)\s+\S+\s+${STYLES}|class\s.*` +
-    String.raw`|linkStyle\s+(default|(?:0|[1-9]\d*)(?:,(?:0|[1-9]\d*))*)\s+` +
-    String.raw`(?:interpolate\s+[A-Za-z][\w-]*(?:(?:\s+|,)${STYLES})?|${STYLES})` +
-    String.raw`|click\s\S+\s+(?:${LINK}|${CALLBACK}))$`,
+// A styling statement whole, as Mermaid's lexer and grammar read it. RUN is one style: characters of its style tokens,
+// with commas between styles, so `4, 2` is two of them. A - is one only where no link starts: before anything but -, >
+// or a dot. NAMED is a curve's or a callback's name, whose tokens take commas too. linkStyle needs edge numbers with no
+// space between, or default. click takes any space before its id but one character after it, and one after href. class
+// is read by directiveMisread.
+const RUN = String.raw`(?:[\w!#$%'+\x60?\\/:\s]|\.(?!\.*-)|-(?![->.]))+`
+const STYLES = `${RUN}(?:,${RUN})*`
+const NAMED = String.raw`(?:[\w!#$%&'*+\x60?\\/:,]|\.(?!\.*-)|-(?![->.]))+`
+const TIP = String.raw`(?:\s+"(?!\x60)[^"]+")?`
+const LINK = String.raw`(?:href\s)?"(?!\x60)[^"]+"${TIP}(?:\s+_(?:self|blank|parent|top))?`
+const CALLBACK = String.raw`call\s+[^(\s][^(]*\([^)]*\)${TIP}|(${NAMED})${TIP}`
+const STYLE_FORM = new RegExp(String.raw`^(?:style|classDef)\s+\S+\s(${STYLES})$`)
+const LINK_FORM = new RegExp(
+  String.raw`^linkStyle\s+(default|(?:0|[1-9]\d*)(?:,(?:0|[1-9]\d*))*)\s` +
+    String.raw`(?:\s*interpolate\s+(${NAMED})(?:\s(${STYLES}))?|(${STYLES}))$`,
 )
-// A word in styles that Mermaid's lexer reads as a keyword, so a value such as fill:default is none.
-const STYLE_KEYWORD = new RegExp(String.raw`[\s,:](?:${WORDS})(?![\w-])`)
+const CLICK_FORM = new RegExp(String.raw`^click\s+\S+\s(?:${LINK}|${CALLBACK})$`)
+// A word the lexer reads as a keyword where a token starts: after a space, a colon or a comma, and any digits, # & or *
+// there, each a token of its own. None can be part of a style or a name, but a name may be v.
+const WORDS =
+  'default|linkStyle|interpolate|classDef|class|graph|flowchart|flowchart-elk|swimlane-beta|subgraph|end' +
+  '|_self|_blank|_parent|_top'
+const keywordIn = (words: string) =>
+  new RegExp(String.raw`(?:^|[\s:,])[\d#&*]*(?:(?:${words})\b|(?:call|href|click)(?!\S))`)
+const STYLE_KEYWORD = keywordIn(`${WORDS}|v`)
+const NAME_KEYWORD = keywordIn(`${WORDS}|style`)
 
 // Whether a styling statement is in none of those forms, or is a linkStyle for an edge no statement before it has
-// declared, on which Mermaid throws.
+// declared, on which Mermaid throws. A statement that ends with a link, a callback or a curve takes no space after it.
 function directiveBad(s: string, st: State): boolean {
-  const m = DIRECTIVE_FORM.exec(s)
-  const list = m?.[1]
-  const styles = /^(?:style|classDef|linkStyle)\s+\S+\s+(?:interpolate\s)?(.*)$/.exec(s)?.[1]
-  if (styles !== undefined && STYLE_KEYWORD.test(` ${styles}`)) {
-    return true
+  if (/^class\s/.test(s)) {
+    return false
   }
 
-  return !m || (list !== undefined && list !== 'default' && list.split(',').some((k) => Number(k) >= st.edges.length))
+  const click = CLICK_FORM.exec(s)
+  if (click) {
+    return st.spaced || NAME_KEYWORD.test(click[1] ?? '')
+  }
+
+  const link = LINK_FORM.exec(s)
+  if (!link) {
+    const styles = STYLE_FORM.exec(s)?.[1]
+    return styles === undefined || STYLE_KEYWORD.test(styles)
+  }
+
+  const [, list = '', curve = '', after, alone] = link
+  const styles = after ?? alone
+  return (
+    NAME_KEYWORD.test(curve) ||
+    (styles === undefined ? st.spaced : STYLE_KEYWORD.test(styles)) ||
+    (list !== 'default' && list.split(',').some((k) => Number(k) >= st.edges.length))
+  )
 }
 
 // Whether s is only id@{…}, its body read whole, for an id an edge already has. Mermaid then sets that edge's animation

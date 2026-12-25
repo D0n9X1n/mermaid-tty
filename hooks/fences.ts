@@ -10,10 +10,11 @@
 // line that may or may not be a table's, no later diagram is drawn: the rest of the reply stays prose, as written.
 export type Segment = { kind: 'prose'; text: string } | { kind: 'mermaid'; text: string; body: string }
 
-// An open list item, by the column its content starts at.
-type Item = { at: number }
-// What a line of the reply is in: its open list items, outermost first, and whether it is a line of a code block.
-type Place = { items: readonly Item[]; code: boolean }
+// An open list item: the column its content starts at, and the item it is in.
+type Item = { at: number; up: Item | null }
+// What a line of the reply is in: its innermost open list item, and the column its code starts at, past which spaces
+// and tabs are content; Infinity for a line of no code block.
+type Place = { item: Item | null; code: number }
 // A reply split at its fences: the segments, the index of each one's first line, and each line with its place.
 export type Split = { segments: Segment[]; starts: number[]; lines: string[]; places: Place[] }
 
@@ -195,16 +196,26 @@ function dedent(body: string, indent: number): string | null {
 // read as code. Any other line stays as written. A tab in the indentation becomes the columns it spans, but in a code
 // block it is content.
 export function apartFrom(split: Split, drawn: number, k: number): string {
-  const home = split.places[split.starts[drawn]!]!.items
+  // The columns each item takes from a line in it: those of the innermost item around it that the diagram is in too.
+  const taken = new Map<Item | null, number>([[null, 0]])
+  for (let item = split.places[split.starts[drawn]!]!.item; item; item = item.up) {
+    taken.set(item, item.at)
+  }
+
   const end = split.starts[k + 1] ?? split.lines.length
   let out = ''
   for (let i = split.starts[k]!; i < end; i++) {
     const line = split.lines[i]!
-    const { items, code } = split.places[i]!
-    const shared = items.findLast((item, d) => item === home[d])?.at ?? 0
-    const kept = indentColumns(line) - shared
-    out +=
-      code || shared === 0 || kept < 0 ? stripColumns(line, shared) : ' '.repeat(kept) + line.replace(/^[ \t]*/, '')
+    const { item, code } = split.places[i]!
+    let around = item
+    while (!taken.has(around)) {
+      around = around!.up
+    }
+
+    const shared = taken.get(around)!
+    taken.set(item, shared)
+    const kept = Math.max(0, Math.min(indentColumns(line), code) - shared)
+    out += shared === 0 ? line : ' '.repeat(kept) + stripColumns(line, code)
   }
 
   return out
@@ -254,16 +265,16 @@ export function split(reply: string): Split {
   let first = 0
   let open: Open | null = null
   // Records the place of the last line read; a line that ends an item is read again, and has none until then.
-  const place = (read: number, code: boolean) => {
+  const place = (read: number, code: number) => {
     if (places.length < read) {
-      places.push({ items: [...items], code })
+      places.push({ item: items.at(-1) ?? null, code })
     }
   }
   let i = 0
-  let code = false
+  let code = Infinity
   while (i < lines.length) {
     place(i, code)
-    code = open !== null
+    code = open?.indent ?? Infinity
     const line = lines[i]!
     const t = line.replace(LINE_END, '')
     const next = pos + line.length
@@ -397,6 +408,7 @@ export function split(reply: string): Split {
       table = false
     } else if (rel >= 4) {
       // Indented code, or a line that goes on a paragraph or table: neither opens a fence or an item.
+      code = para || table ? Infinity : base() + 4
     } else if (fence) {
       const spaces = /^ */.exec(t)![0].length === col
       open = {
@@ -446,7 +458,7 @@ export function split(reply: string): Split {
         const gap: number = advance(m[2] ?? '', start) - start
         wide = isBlank(first) || gap > 4
         at = wide ? start + 1 : start + gap
-        items.push({ at })
+        items.push({ at, up: items.at(-1) ?? null })
         m = wide || BREAK.test(first) ? null : MARKER.exec(first)
       }
 
@@ -460,7 +472,7 @@ export function split(reply: string): Split {
           line: i,
           bodyAt: next,
           mermaid: false,
-          indent: 0,
+          indent: at,
           base: at,
         }
         para = false
@@ -480,15 +492,40 @@ export function split(reply: string): Split {
     i++
   }
 
-  // Past the line this scanner stops at, a line indented less than an item is taken to end it.
+  // Past the line this scanner stops at, a line indented less than an item is taken to end it, and a fence, wherever it
+  // starts, to open a code block.
   place(i, code)
+  let fence: { ch: string; len: number; indent: number; base: number } | null = null
   for (; i < lines.length; i++) {
     const text = lines[i]!.replace(LINE_END, '')
-    while (!isBlank(text) && indentColumns(text) < base()) {
+    const col = indentColumns(text)
+    let content = text.replace(/^[ \t]*/, '')
+    while (content !== '' && col < base()) {
       items.pop()
     }
 
-    places.push({ items: [...items], code: false })
+    if (fence && content !== '' && col < fence.base) {
+      fence = null
+    }
+
+    places.push({ item: items.at(-1) ?? null, code: fence?.indent ?? Infinity })
+    if (fence) {
+      const m = CLOSER.exec(content)
+      fence = m && m[1]![0] === fence.ch && m[1]!.length >= fence.len ? null : fence
+      continue
+    }
+
+    // Any list markers before the fence on its line.
+    let at = col
+    for (let m = MARKER.exec(content); m; m = MARKER.exec(content)) {
+      at = advance(m[2] ?? '', at + m[1]!.length)
+      content = m[3] ?? ''
+    }
+
+    const f = fenceAt(content)
+    if (f) {
+      fence = { ch: f[1]![0]!, len: f[1]!.length, indent: at, base: at > col ? at : base() }
+    }
   }
 
   if (from < reply.length) {

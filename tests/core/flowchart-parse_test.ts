@@ -853,6 +853,18 @@ test('A5.errors: a styling statement in no form Mermaid takes falls back; each f
     'style A fill:default',
     'classDef x font-family:"Roboto"',
     'linkStyle 0 interpolate',
+    'style A fill:end-x',
+    'click A https://example.com/path?a=b',
+    'click A mailto:dev@example.com',
+    'click A [foo]',
+    'click A a-->B',
+    'click A end',
+    // One space after the id, or after href; none after a link, a callback or a curve.
+    'click A  "u"',
+    'click A href  "u"',
+    'click A "u" ',
+    'click A cb ;',
+    'linkStyle 0 interpolate basis ',
   ]) {
     assert.deepEqual(LR(`A --> B --> C\n${s}`), { reason: 'syntax:3' }, s)
   }
@@ -872,6 +884,13 @@ test('A5.errors: a styling statement in no form Mermaid takes falls back; each f
     'click A call do-something("x")',
     'style A stroke-dasharray:5\\,5,stroke-width:2px',
     'linkStyle 0 interpolate step-after',
+    'linkStyle 0 stroke:#999,stroke-width:1px,stroke-dasharray:5,5',
+    'style A stroke-dasharray: 4, 2',
+    'style A font-family:Arial, sans-serif ',
+    'linkStyle default interpolate basis, stroke:red',
+    'click  A "u" "tip"  _blank',
+    'click   A href "u"',
+    'click A https://example.com/path',
   ]) {
     assert.equal(LR(`A --> B --> C\n${s}`).reason, undefined, s)
   }

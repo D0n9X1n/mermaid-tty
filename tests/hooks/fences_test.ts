@@ -488,6 +488,26 @@ test('text after a diagram in a nested item loses only what the items it is stil
   const inner = '- - b\n\n   ```mermaid\n   A\n   ```\n  still in the outer\n\n      code\n'
   assert.equal(apart(inner).includes('still in the outer'), true)
 })
+test('a code block after a diagram keeps the tabs in it, past a quote, HTML or a marker on its line too', () => {
+  const code = 'all:\n   \tgo build\n'
+  for (const [before, want] of [
+    ['', ''],
+    ['   > Build locally.\n\n', '> Build locally.\n\n'],
+    ['   <details>\n\n', '<details>\n\n'],
+  ] as const) {
+    const after = `${before}   \`\`\`makefile\n   ${code}   \`\`\`\n`
+    assert.equal(apart(IN_ITEM + after), `${want}\`\`\`makefile\nall:\n\tgo build\n\`\`\`\n`, JSON.stringify(after))
+  }
+
+  // On a list item's own line, and as indented code.
+  assert.equal(apart(`${IN_ITEM}   > q\n   - \`\`\`\n     \tx\n     \`\`\`\n`), '> q\n- ```\n  \tx\n  ```\n')
+  assert.equal(apart(`${IN_ITEM}\n       all:\n       \tgo\n`), '\n    all:\n    \tgo\n')
+})
+test('the list items a line is in are not copied for each line', () => {
+  const n = 1000
+  const { places } = split(`${'- '.repeat(n)}item\n${'x\n'.repeat(n)}`)
+  assert.equal(new Set(places.map((p) => p.item)).size, 1)
+})
 test('at the top level, text after a diagram stays as written', () => {
   const reply = '```mermaid\nA\n```\n     code\n- x\n\n  y\n'
   assert.equal(apart(reply), '     code\n- x\n\n  y\n')
