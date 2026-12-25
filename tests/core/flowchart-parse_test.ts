@@ -833,3 +833,35 @@ test('A5.errors: a linkStyle for an edge not declared yet, or a class directive 
   assert.deepEqual(LR('A-->B\nclass A hot warm'), { reason: 'syntax:3' })
   assert.equal(LR('A-->B\nlinkStyle 0 stroke:#f00\nlinkStyle default stroke:#f00').edges.length, 1)
 })
+
+test('A5.errors: a styling statement in no form Mermaid takes falls back; each form it takes draws nothing', () => {
+  for (const s of [
+    'linkStyle 0, 1 stroke:red',
+    'linkStyle -1 stroke:red',
+    'linkStyle foo stroke:red',
+    'linkStyle 0,default stroke:red',
+    'linkStyle 0',
+    'linkStyle 0, stroke:red',
+    'style A',
+    'style A fill:rgb(1,2,3)',
+    'classDef hot',
+    'click A',
+    'click A foo bar',
+  ]) {
+    assert.deepEqual(LR(`A --> B --> C\n${s}`), { reason: 'syntax:3' }, s)
+  }
+
+  for (const s of [
+    'linkStyle 0,1 stroke:red,color:blue',
+    'linkStyle default interpolate basis',
+    'linkStyle 0 interpolate basis stroke:red',
+    'style A fill:#f00, stroke-dasharray: 5 5',
+    'classDef hot,cold fill:#f00;',
+    'click A "u" "tip" _blank',
+    'click A href "u"',
+    'click A call cb(1) "tip"',
+    'click A cb "tip"',
+  ]) {
+    assert.equal(LR(`A --> B --> C\n${s}`).reason, undefined, s)
+  }
+})

@@ -51,10 +51,10 @@ const ROOT_ONLY = re(
 // An accDescr {…} block's opener; its text runs to its first }, which must end its line.
 const ACC_BLOCK = re(String.raw`accDescr\s*\{(.*)`)
 // A keyword of Mermaid's lexer where a token starts, in any case: state, note and the like before a space or the line's
-// end; click, href and default as whole words; accTitle and accDescr before a : or {. A line that starts with one but
-// reads as none of its statements fails, and so does a transition to one.
+// end; click and href as whole words; accTitle and accDescr before a : or {. A line that starts with one but reads as
+// none of its statements fails, and so does a transition to one.
 const KEYWORD =
-  /^(?:(?:state|stateDiagram|stateDiagram-v2|note|scale|class|classDef|style)(?:\s|$)|(?:click|href|default)(?!\w)|hide empty description(?!\w)|acctitle\s*:|accdescr\s*[:{])/i
+  /^(?:(?:state|stateDiagram|stateDiagram-v2|note|scale|class|classDef|style)(?:\s|$)|(?:click|href)(?!\w)|hide empty description(?!\w)|acctitle\s*:|accdescr\s*[:{])/i
 // A transition: from --> to, and an optional : label.
 const EDGE = re(String.raw`${END}\s*-->\s*${END}(?:\s*:(.*))?`)
 // A bare id, which declares a state.
@@ -170,7 +170,7 @@ function read(src: Source): { stmts: Stmt[]; composites: Map<string, string> } |
       continue
     }
 
-    const s = statement(t, n)
+    const s = statement(t, n, open.length === 0)
     if (!s) {
       return fail(`syntax:${n}`)
     }
@@ -228,9 +228,11 @@ function read(src: Source): { stmts: Stmt[]; composites: Map<string, string> } |
   return { stmts, composites }
 }
 
-// The statement trimmed line t on source line n reads as, or null if it reads as none.
-function statement(t: string, n: number): Stmt | null {
+// The statement trimmed line t on source line n reads as, or null if it reads as none. root: no composite is open,
+// where default is a keyword too.
+function statement(t: string, n: number, root: boolean): Stmt | null {
   let m: RegExpExecArray | null
+  const reserved = (s: string) => KEYWORD.test(s) || (root && /^default(?!\w)/i.test(s))
   if (t === '}') {
     return { n, kind: 'close' }
   }
@@ -261,12 +263,12 @@ function statement(t: string, n: number): Stmt | null {
       : null
   }
 
-  if (KEYWORD.test(t)) {
+  if (reserved(t)) {
     return null
   }
 
   if ((m = EDGE.exec(t))) {
-    if (KEYWORD.test(t.slice(t.indexOf('-->') + 3).trimStart())) {
+    if (reserved(t.slice(t.indexOf('-->') + 3).trimStart())) {
       return null
     }
 

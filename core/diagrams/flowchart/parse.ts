@@ -31,6 +31,8 @@ const ID = new RegExp(`^${NAME}`, 'u')
 // A subgraph header: subgraph and spaces, then a title of several plain words, an id and what follows it, or a "title"
 // alone. Words are one space apart, as Mermaid shows any run of them.
 const SUBGRAPH = new RegExp(String.raw`^subgraph +(?:(${NAME}(?: ${NAME})+)|(${NAME}) *(.*)|("[^"]*"))$`, 'u')
+// What starts the id of a subgraph with no name of its own: a line break, which no name in the source can hold.
+const UNNAMED = '\n'
 // An opener of a [title] that Mermaid's lexer reads as a shape's: [/, [\ or [|.
 const SHAPED_TITLE = /^\[[/\\|]/
 // What Mermaid's lexer reads as an edge's id@ where a token starts, ahead of any id or shape: a run with no space or
@@ -131,6 +133,12 @@ export function parseFlowchart(src: Source): Graph | Fail {
   }
 
   const g = graph(dir, src.title, st)
+  // Mermaid names a subgraph titled with several words subGraph0, subGraph1 and so on, as each closes, and a node of
+  // that name is the subgraph.
+  if (g.clusters.some((c) => c.id.startsWith(UNNAMED)) && g.nodes.some((n) => /^subGraph\d+$/.test(n.id))) {
+    return fail('id-collision')
+  }
+
   // An edge id that a node, a cluster or an earlier edge has would give two drawn things one owner, whichever came
   // first.
   const ids = new Set([...g.nodes, ...g.clusters].map((x) => x.id))
@@ -223,7 +231,7 @@ function stmt(s: string, st: State): Fail | null {
   // Mermaid's lexer has no token for an encoded #…; code outside "…" in a directive: style A fill:#f9f;stroke:#333;
   // fails.
   if (DIRECTIVE.test(s)) {
-    if (/#\w+;/.test(s.replace(/"[^"]*"/g, '')) || directiveMisread(s, st.tail) || linkUnknown(s, st)) {
+    if (/#\w+;/.test(s.replace(/"[^"]*"/g, '')) || directiveMisread(s, st.tail) || directiveBad(s, st)) {
       return fail('syntax')
     }
 
@@ -279,10 +287,25 @@ function directiveMisread(s: string, tail: string): boolean {
   )
 }
 
-// Whether a linkStyle numbers an edge that no statement before it has declared: Mermaid throws there.
-function linkUnknown(s: string, st: State): boolean {
-  const list = /^linkStyle\s+(\d+(?:\s*,\s*\d+)*)/.exec(s)?.[1]
-  return list !== undefined && list.split(',').some((k) => Number(k) >= st.edges.length)
+// A styling statement whole, in the forms Mermaid's grammar takes: style and classDef need a style, which holds no
+// bracket; linkStyle needs an edge list with no space in it, or default, then a style or a curve; click needs a link or
+// a callback. class is read by directiveMisread.
+const STYLES = String.raw`[^\s,()[\]{}|<>](?:[^()[\]{}|<>]*[^\s,()[\]{}|<>])?`
+const STRING_ARG = '"[^"]*"'
+const LINK_ARGS = String.raw`${STRING_ARG}(?:\s+${STRING_ARG})?(?:\s+_(?:self|blank|parent|top))?`
+const CALLBACK = String.raw`call\s+[\w.]+\([^)]*\)(?:\s+${STRING_ARG})?|[\w.]+(?:\s+${STRING_ARG})?`
+const DIRECTIVE_FORM = new RegExp(
+  String.raw`^(?:(?:style|classDef)\s+\S+\s+${STYLES}|class\s.*` +
+    String.raw`|linkStyle\s+(default|(?:0|[1-9]\d*)(?:,(?:0|[1-9]\d*))*)\s+${STYLES}` +
+    String.raw`|click\s+\S+\s+(?:(?:href\s+)?${LINK_ARGS}|${CALLBACK}))$`,
+)
+
+// Whether a styling statement is in none of those forms, or is a linkStyle for an edge no statement before it has
+// declared, on which Mermaid throws.
+function directiveBad(s: string, st: State): boolean {
+  const m = DIRECTIVE_FORM.exec(s)
+  const list = m?.[1]
+  return !m || (list !== undefined && list !== 'default' && list.split(',').some((k) => Number(k) >= st.edges.length))
 }
 
 // Whether s is only id@{…}, its body read whole, for an id an edge already has. Mermaid then sets that edge's animation
@@ -310,7 +333,13 @@ function openSubgraph(s: string, st: State): Fail | null {
     return fail('syntax')
   }
 
+  // As for a node's label, an @ in the first word of the id or the [title] makes it an edge's id.
+  const header = s.replace(/^subgraph +/, '') + st.tail
   const [, words, name, rest = '', quoted] = m
+  if (matchAt(LINK_ID, header, 0) >= 0 || (rest && matchAt(LINK_ID, rest + st.tail, 0) >= 0)) {
+    return fail('syntax')
+  }
+
   if (words !== undefined) {
     const after = (i: number) => words.slice(i) + st.tail
     const starts = [...words.matchAll(/[^ ]+/g)]
@@ -349,7 +378,7 @@ function openSubgraph(s: string, st: State): Fail | null {
   }
   // Mermaid's id for `subgraph "…"` is the string's text, trimmed: a "`…`" loses its backquotes too. Several words get
   // an id no source text can spell, with a line break in it.
-  const id = name ?? quoted?.replace(/^"`?|`?"$/g, '').trim() ?? `subgraph\n${st.clusters.length}`
+  const id = name ?? quoted?.replace(/^"`?|`?"$/g, '').trim() ?? UNNAMED + st.clusters.length
   const d = st.nodes.get(id)
   if (!title.trim() || st.clusters.some((k) => k.id === id) || (d && !d.bare)) {
     return fail('syntax')

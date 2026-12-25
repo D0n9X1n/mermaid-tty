@@ -258,11 +258,19 @@ export function versionsErrors(yml: string): string[] {
     ...(w?.jobs?.record ? ['claude-code-versions.yml: a record job; the leg artifacts are the record'] : []),
   ]
 }
-// Whether a job or step always runs, on the systems it is for, and fails its run when it fails: no continue-on-error,
-// and no condition but the runner's OS.
-const counts = (x: Step | Job) => {
+// The runner image each value of runner.os stands for.
+const IMAGES: Readonly<Record<string, string>> = { Linux: 'ubuntu-', macOS: 'macos-', Windows: 'windows-' }
+// Whether a job or step runs on one of the job's systems at least, and fails its run when it fails: no
+// continue-on-error, and no condition but one on the OS that names a system the job has.
+const counts = (x: Step | Job, job: Job) => {
   const { if: when, 'continue-on-error': ignored } = x as { if?: unknown; 'continue-on-error'?: unknown }
-  return ignored === undefined && (when === undefined || /^runner\.os == '(?:Linux|macOS|Windows)'$/.test(String(when)))
+  if (ignored !== undefined || when === undefined) {
+    return ignored === undefined
+  }
+
+  const image = IMAGES[/^runner\.os == '(\w+)'$/.exec(String(when))?.[1] ?? '']
+  const systems = job['runs-on'] === '${{ matrix.os }}' ? (job.strategy?.matrix?.os ?? []) : [job['runs-on']]
+  return image !== undefined && systems.some((os) => typeof os === 'string' && os.startsWith(image))
 }
 // The ids of the steps that can cover a check. Coverage must never silently accept IDs extracted from unreadable YAML
 // or a shell script, nor a step that is switched off or whose failure is ignored.
@@ -275,8 +283,8 @@ export function stepIds(...ymls: string[]): Set<string> {
       }
 
       return jobs(value)
-        .filter(counts)
-        .flatMap((j) => steps(j).filter(counts))
+        .filter((j) => counts(j, j))
+        .flatMap((j) => steps(j).filter((s) => counts(s, j)))
         .flatMap((s) => (typeof s.id === 'string' ? [s.id] : []))
     }),
   )

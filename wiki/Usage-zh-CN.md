@@ -197,7 +197,7 @@ claude --debug
 |---|---|
 | `unknown-type`、`fallback:<keyword>`、`disabled:<type>` | 未知首行关键字、明确只显示源码的关键字，或不支持的图表类型。 |
 | `header`、`syntax`、`syntax:<line>` | 首行形式无效（包括 `sequenceDiagram` 之后还有文字），或语句超出支持的子集。 |
-| `directive` | frontmatter 之后出现的 `%%{` 不是独占一行、设置为严格 JSON 的 `init` 或 `initialize` 指令（不得含 `null`、数组、空对象或 `config` 键），或双引号外出现行内 `%%`；或流程图、类图、ER 图中只有 `%%` 的行，以及 gantt、journey、timeline 首行之前只有 `%%` 的行：Mermaid 要求 `%%` 后至少有一个字符才视为注释。 |
+| `directive` | frontmatter 之后出现的 `%%{` 不是独占一行、设置为严格 JSON 的 `init` 或 `initialize` 指令（不得含 `null`、数组、空对象或 `config` 键），或双引号外出现行内 `%%`；或流程图、ER 图、类的 `{ }` 中只有 `%%` 的行，以及 gantt、journey、timeline 首行之前只有 `%%` 的行：Mermaid 要求 `%%` 后至少有一个字符才视为注释。 |
 | `frontmatter`、`title`、`repeat:<line>`、`repeat:header` | 不支持的 YAML 或标题形式，或标题、id、声明重复。 |
 | `config:htmlLabels` | 除取值为布尔值 `true` 的 `htmlLabels` 或 `flowchart.htmlLabels` 外的任何 `htmlLabels` 设置；Mermaid 的非 HTML 标签采用不同的文本规则。 |
 | `config:<key>` | 不在允许列表中的配置项（包括 `%%{wrap}%%` 设置的 `wrap`）、Mermaid 不接受的值类型、不支持的类似数值的配置标量，或无效的 gitGraph 主分支名称或顺序。 |

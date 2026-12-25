@@ -202,7 +202,8 @@ const startsBlock = (content: string): boolean =>
 // paragraph above it; past the last item, lines stay as they are.
 export function leaveItems(prose: string, items: readonly number[]): string {
   const open = [...items]
-  // Whether the line above was paragraph text, and the fence that is open.
+  // Whether the line above was paragraph text (not indented code, a heading or its underline), and the fence that is
+  // open.
   let para = false
   let fence: RegExpExecArray | null = null
   let out = ''
@@ -216,7 +217,9 @@ export function leaveItems(prose: string, items: readonly number[]): string {
       }
     }
 
-    out += stripColumns(line, open.at(-1) ?? 0)
+    const base = open.at(-1) ?? 0
+    const code: boolean = !para && indentColumns(text) - base >= 4
+    out += stripColumns(line, base)
     if (fence) {
       const m = CLOSER.exec(content)
       fence = m && m[1]![0] === fence[1]![0] && m[1]!.length >= fence[1]!.length ? null : fence
@@ -224,8 +227,14 @@ export function leaveItems(prose: string, items: readonly number[]): string {
       continue
     }
 
-    fence = fenceAt(content)
-    para = content !== '' && !fence && !HEADING.test(content) && !BREAK.test(content)
+    fence = code ? null : fenceAt(content)
+    para =
+      content !== '' &&
+      !code &&
+      !fence &&
+      !HEADING.test(content) &&
+      !BREAK.test(content) &&
+      !(para && UNDERLINE.test(content))
   }
 
   return out

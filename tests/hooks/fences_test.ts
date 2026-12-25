@@ -465,6 +465,9 @@ test('text after a diagram in a list item loses the indentation of the items it 
     // A lazy line goes on with the item's paragraph, so the item goes on after it; a new block does not.
     [[3], '   first\nlazy\n\n    next\n', 'first\nlazy\n\n next\n'],
     [[3], '   first\n# Heading\n\n    code\n', 'first\n# Heading\n\n    code\n'],
+    // Indented code and a heading's underline are no paragraph to go on with either.
+    [[3], '       code\noutside\n\n    code\n', '    code\noutside\n\n    code\n'],
+    [[3], '   Title\n   ===\noutside\n\n    code\n', 'Title\n===\noutside\n\n    code\n'],
     // Nor does a line that ends a code block's item.
     [[3], '   ```\n   x\ny\n    z\n', '```\nx\ny\n    z\n'],
     // A tab counts to the next multiple of four.

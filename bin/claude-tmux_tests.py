@@ -323,6 +323,32 @@ class SuspendTests(SessionTests):
         self.assertEqual(len(stops), 1)
         self.assertTrue(output.endswith(b"on"), output)
 
+    def test_claude_code_killed_while_suspended_ends_the_launcher_the_same_way(self):
+        kill = os.kill
+
+        def kill_the_child(pid, number):
+            if pid == os.getpid() and number == signal.SIGTSTP:
+                kill(int(child.read_text()), signal.SIGKILL)
+            else:
+                kill(pid, number)
+
+        with tempfile.TemporaryDirectory() as directory, patch.object(launcher.os, "kill", kill_the_child):
+            child = Path(directory) / "pid"
+            status, _ = self.relay(
+                f"import os, signal; open({str(child)!r}, 'w').write(str(os.getpid())); os.kill(os.getpid(), signal.SIGTSTP)"
+            )
+
+        self.assertEqual(os.waitstatus_to_exitcode(status), -signal.SIGKILL)
+
+    def test_an_exit_code_is_kept_when_sigchld_was_ignored(self):
+        saved = signal.signal(signal.SIGCHLD, signal.SIG_IGN)
+        try:
+            status, _ = self.relay("import sys; sys.exit(37)")
+        finally:
+            signal.signal(signal.SIGCHLD, saved)
+
+        self.assertEqual(os.waitstatus_to_exitcode(status), 37)
+
     def test_input_dropped_by_a_stop_is_not_waited_for(self):
         # Handing the terminal back drops the input not yet read. With a stop and a key ready together, the launcher must
         # look again rather than read a terminal that is empty now.

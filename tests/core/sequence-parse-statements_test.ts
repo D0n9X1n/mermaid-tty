@@ -655,10 +655,15 @@ test('A5.errors: an id of several words falls back where Mermaid reads part of i
     ['end user->>B: x', 'keyword'],
     ['A->>end-user: x', 'keyword'],
     ['link svc->>B: x', 'keyword'],
+    ['A->>Title Service: x', 'keyword'],
+    ['note over title text: x', 'keyword'],
     ['left of->>B: x', 'keyword'],
     ['42 svc->>B: x', 'id'],
     // Mermaid takes the whole line as the id.
     ['participant API Gateway as G', 'syntax:2'],
+    ['A->>API as G: x\nactivate API as G', 'syntax:3'],
+    // Only ASCII letters change case: ſ is no s, and the Kelvin sign no k.
+    ['brea\u212a oops\nA->>B: x\nend', 'syntax:2'],
   ] as const) {
     assert.deepEqual(P(body), { reason: why }, body)
   }
@@ -689,4 +694,8 @@ test('A5.errors: math falls back where Mermaid typesets it, and stays as written
 test('A2: title: is a title too, with a space after its colon', () => {
   assert.equal(P('title: Login\nA->>B: x').title, 'Login')
   assert.deepEqual(P('title:Login\nA->>B: x'), { reason: 'syntax:2' })
+})
+
+test('A2: a letter that only folds to a keyword letter in Unicode is part of an id', () => {
+  assert.deepEqual(P('Actor A a\u017f B').participants, [part('A a\u017f B', 'actor')])
 })

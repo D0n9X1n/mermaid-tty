@@ -282,9 +282,9 @@ def hold(argv, stopped, resume):
 
             os.write(stopped, b"s")
             if not os.read(resume, 1):
-                os.killpg(claude, signal.SIGHUP)
+                send(-claude, signal.SIGHUP)
 
-            os.killpg(claude, signal.SIGCONT)
+            send(-claude, signal.SIGCONT)
 
         end_by_signal(status)
         os._exit(os.waitstatus_to_exitcode(status))
@@ -293,10 +293,11 @@ def hold(argv, stopped, resume):
 
 
 def send(pid, number):
-    """Signal a process that may already have ended."""
+    """Signal a process, or the group -pid, that may already have ended: macOS refuses one that has but is not yet waited
+    for."""
     try:
         os.kill(pid, number)
-    except ProcessLookupError:
+    except (ProcessLookupError, PermissionError):
         pass
 
 
@@ -306,6 +307,8 @@ class Session:
     def __init__(self, argv, stdin=None, stdout=None):
         self.stdin = sys.stdin.fileno() if stdin is None else stdin
         self.stdout = sys.stdout.fileno() if stdout is None else stdout
+        # Started with SIGCHLD ignored, neither this process nor hold could wait for the one it started.
+        signal.signal(signal.SIGCHLD, signal.SIG_DFL)
         # hold's pipes: it says Claude Code stopped, and ends when Claude Code does; this launcher says to resume it.
         self.stopped, says_stopped = os.pipe()
         hears_resume, self.resume = os.pipe()

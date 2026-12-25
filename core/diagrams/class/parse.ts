@@ -58,7 +58,7 @@ const re = (s: string) => new RegExp(`^${s}$`, 'u')
 // optional { or, but after a :::name, an empty { }.
 const CLASS = re(
   `class\\s+(${ID})(?:~([^~,]+)~|\\[${QUOTED}\\])?` +
-    `(?:\\s*:::\\s*${WORD}(?!\\s*\\{\\s*\\})|\\s*<<\\s*(${WORD})\\s*>>)?(\\s*\\{(?:\\s*\\})?)?`,
+    `(?:\\s*(:::)\\s*${WORD}(?!\\s*\\{\\s*\\})|\\s*<<\\s*(${WORD})\\s*>>)?(\\s*\\{(?:\\s*\\})?)?`,
 )
 const NAMESPACE = re(`namespace\\s+(${ID})(?:\\[${QUOTED}\\])?\\s*\\{`)
 const NOTE = re(`note(?: for\\s+(${ID}))?\\s+${QUOTED}`)
@@ -104,13 +104,16 @@ const ACC = /^acc(?:Title|Descr)\s*:/
 const ACC_BLOCK = /^accDescr\s*\{/
 // The words Mermaid's lexer reads as keywords wherever one of its tokens starts: at an id's start, and after each - or
 // non-ASCII letter in it, up to a word boundary. An id with one fails, as my-note does. o is its aggregation mark.
-const KEYWORDS =
-  'o|class|cssClass|callback|link|click|note|href|call|style|classDef|namespace|classDiagram|_self|_blank|_parent|_top'
-const KEYWORD_IN = new RegExp(`\\b(?:${KEYWORDS})\\b`)
-// A line that starts with one is only that keyword's statement, so one no statement pattern matches fails.
-const KEYWORD = new RegExp(`^(?:${KEYWORDS})\\b`)
+// After class or namespace it reads fewer: data-class is a name there.
+const ALWAYS = 'o|cssClass|callback|link|click|note|href|_self|_blank|_parent|_top'
+const ELSEWHERE = 'class|style|classDef|namespace|classDiagram'
+const KEYWORD_DECLARED = new RegExp(`\\b(?:${ALWAYS})\\b`)
+// call is one only before a space or the line's end, so call-log is a name.
+const KEYWORD_NAMED = new RegExp(`\\b(?:${ALWAYS}|${ELSEWHERE})\\b|\\bcall$`)
 // These it reads even at the start of a `backtick name`.
 const KEYWORD_QUOTED = /^(?:cssClass|callback|link|click|note|href)\b/
+// A line that starts with one is only that keyword's statement, so one no statement pattern matches fails.
+const KEYWORD = new RegExp(`^(?:${ALWAYS}|${ELSEWHERE})\\b`)
 // A method, as Mermaid's pattern reads one, without a second ( or ), which that pattern reads past.
 const METHOD = /^([#+~-])?([^()]+)\(([^()]*)\)([^()]*)$/
 const END: Record<string, ClassEnd> = {
@@ -267,17 +270,18 @@ function statement(t: string, n: number, st: State): void {
 
 // A backtick name's text, else the id as written. An unquoted id with a keyword in it fails on line n (- and the ends
 // are boundaries, \w is ASCII), as `class o-X` is no class statement; so does a backtick name that starts with one
-// Mermaid reads there.
-function name(id: string, n: number): string {
+// Mermaid reads there. declared: the name a class or namespace statement gives.
+function name(id: string, n: number, declared = false): string {
   const quoted = id.startsWith('`')
   const text = quoted ? id.slice(1, -1) : id
-  return (quoted ? KEYWORD_QUOTED : KEYWORD_IN).test(text) ? stop(`syntax:${n}`) : text
+  const unquoted = declared ? KEYWORD_DECLARED : KEYWORD_NAMED
+  return (quoted ? KEYWORD_QUOTED : unquoted).test(text) ? stop(`syntax:${n}`) : text
 }
 
 // class X, with its ~T~ or ["label"], <<annotation>> and {: declares X, in the open namespace if there is one.
 function classStatement(m: RegExpExecArray, n: number, st: State): void {
-  const [, id = '', generic = null, label = null, annot = null, open] = m
-  const entry = declare(name(id, n), generic, n, st)
+  const [, id = '', generic = null, label = null, styled, annot = null, open] = m
+  const entry = declare(name(id, n, true), generic, n, st)
   if (label !== null) {
     relabel(entry, label, n)
   }
@@ -291,7 +295,7 @@ function classStatement(m: RegExpExecArray, n: number, st: State): void {
   }
 
   if (open && !open.endsWith('}')) {
-    st.body = { entry, n, styled: m[0].includes(':::') }
+    st.body = { entry, n, styled: styled !== undefined }
   }
 }
 
@@ -521,7 +525,7 @@ function note(target: string | undefined, raw: string, n: number, st: State): vo
 
 // namespace N or N["l"] {: opens N, whose first block adds it; a later block adds to it, and another label fails.
 function namespace(rawId: string, raw: string | undefined, n: number, st: State): void {
-  const id = name(rawId, n)
+  const id = /\bnamespace\b/.test(rawId) ? stop(`syntax:${n}`) : name(rawId, n, true)
   const label = raw === undefined ? null : text(raw, n, LINE)
   let space = st.model.namespaces.find((s) => s.id === id)
   if (!space) {

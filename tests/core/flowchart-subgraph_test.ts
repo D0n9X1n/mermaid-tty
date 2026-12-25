@@ -370,3 +370,15 @@ test('A1: an unquoted title of several words titles its subgraph, which no state
     ['A', 'B', 'Data'],
   )
 })
+
+test('A5.errors: a node with the name Mermaid gives a subgraph of several words falls back; without one, it is a node', () => {
+  assertFails([['subgraph Data Layer\nA\nend\nsubGraph0 --> C', 'id-collision']])
+  assert.equal(P('subgraph Data\nA\nend\nsubGraph0 --> C').nodes.length, 3)
+})
+test('A5.errors: an @ in the first word of an unquoted subgraph title falls back', () => {
+  assertFails([
+    ['subgraph S[u@x.com]\nA\nend', 'syntax:2'],
+    ['subgraph S [u@x.com]\nA\nend', 'syntax:2'],
+  ])
+  assert.equal(P('subgraph S [to u@x.com]\nA\nend').clusters[0].title, 'to u@x.com')
+})

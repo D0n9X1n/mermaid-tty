@@ -546,6 +546,7 @@ test('A5.errors: a line that is only %% falls back where Mermaid reads it, and i
     'sequenceDiagram\n%%\nA->>B: x',
     '%%\nstateDiagram-v2\nA',
     'gantt\n%%\nA :1d',
+    'classDiagram\n%%\nA --> B',
     'flowchart LR\n%% \nA',
   ]) {
     assert.equal((readSource(s) as Source).lines.length, 1, s)

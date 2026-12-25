@@ -34,8 +34,22 @@ const cleanup = (t: string): string =>
 // Mermaid's cleanupComments drops a %% line only when a character follows the %%, so a line that is only %% reaches the
 // type's own lexer. These read it: flowchart as a node, a class body as a member, ER as an error. gantt, journey and
 // timeline skip it, but not before their header. Every other type skips it anywhere.
-const BARE_READ = /^\s*(?:flowchart|graph|classDiagram|erDiagram)/
+const BARE_READ = /^\s*(?:flowchart|graph|erDiagram)/
 const BARE_FIRST = /^\s*(?:gantt|journey|timeline)/
+
+type Line = { n: number; text: string }
+
+// Whether the type of header head reads a %% alone on line n, the other lines being lines.
+function readsBare(n: number, head: Line, lines: readonly Line[]): boolean {
+  if (/^\s*classDiagram/.test(head.text)) {
+    const above = lines.filter((l) => l.n < n)
+    return (
+      above.findLastIndex((l) => /^\s*class\s.*\{\s*$/.test(l.text)) > above.findLastIndex((l) => /^\s*\}/.test(l.text))
+    )
+  }
+
+  return BARE_READ.test(head.text) || (n < head.n && BARE_FIRST.test(head.text))
+}
 
 export function readSource(text: string): Source | Fail {
   const src = scanSource(text)
@@ -102,8 +116,8 @@ export function scanSource(text: string): Source | Fail {
   // Each init directive's settings, in order, and whether a %%{wrap}%% was seen.
   const inits: Record<string, Scalar>[] = []
   let wrap = false
-  // The first line that is only %%, or -1.
-  let bare = -1
+  // The number of each line that is only %%.
+  const bare: number[] = []
   for (let i = start; i < all.length; i++) {
     const line = all[i]!
     const t = line.trimStart()
@@ -126,7 +140,10 @@ export function scanSource(text: string): Source | Fail {
     }
 
     if (t === '' || t.startsWith('%%')) {
-      bare = bare < 0 && t === '%%' ? i : bare
+      if (t === '%%') {
+        bare.push(i + 1)
+      }
+
       continue
     }
 
@@ -152,7 +169,7 @@ export function scanSource(text: string): Source | Fail {
     return fail('empty')
   }
 
-  if (bare >= 0 && (BARE_READ.test(head.text) || (bare < head.n - 1 && BARE_FIRST.test(head.text)))) {
+  if (bare.some((n) => readsBare(n, head, lines))) {
     return fail('directive')
   }
 

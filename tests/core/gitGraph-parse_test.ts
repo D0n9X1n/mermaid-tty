@@ -289,4 +289,6 @@ test('A5.errors: an = in an id, tag or branch name falls back, since Mermaid sho
   for (const s of ['commit id: "v=1"', 'commit tag: "a=b"']) {
     assert.deepEqual(P(`gitGraph\n${s}`), { reason: 'entity:2' }, s)
   }
+
+  assert.deepEqual(P('gitGraph\ncommit\nbranch "feature=x"'), { reason: 'entity:3' })
 })

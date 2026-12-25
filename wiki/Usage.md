@@ -197,7 +197,7 @@ Reason codes can carry a source line suffix, such as `html:3`; line numbers coun
 |---|---|
 | `unknown-type`, `fallback:<keyword>`, `disabled:<type>` | Unknown header, explicitly source-only keyword, or unsupported diagram type. |
 | `header`, `syntax`, `syntax:<line>` | Invalid header form (text after `sequenceDiagram` included), or a statement outside the supported subset. |
-| `directive` | `%%{` after frontmatter that is not a whole-line `init` or `initialize` directive with strict JSON settings (no `null`, array, empty object or `config` key); or inline `%%` outside double quotes; or a line that is only `%%`, in a flowchart, class or ER diagram, or before a gantt, journey or timeline header: Mermaid needs a character after `%%` to read a comment. |
+| `directive` | `%%{` after frontmatter that is not a whole-line `init` or `initialize` directive with strict JSON settings (no `null`, array, empty object or `config` key); or inline `%%` outside double quotes; or a line that is only `%%`, in a flowchart, an ER diagram or a class's `{ }`, or before a gantt, journey or timeline header: Mermaid needs a character after `%%` to read a comment. |
 | `frontmatter`, `title`, `repeat:<line>`, `repeat:header` | Unsupported YAML or title form, duplicate title, id or declaration. |
 | `config:htmlLabels` | An `htmlLabels` setting other than `htmlLabels` or `flowchart.htmlLabels` set to boolean `true`; Mermaid's non-HTML labels follow different text rules. |
 | `config:<key>` | A config setting not on the allowlist (`wrap` from `%%{wrap}%%` included), a value of a type Mermaid rejects, an unsupported numeric-looking config scalar, or an invalid gitGraph main-branch name or order. |

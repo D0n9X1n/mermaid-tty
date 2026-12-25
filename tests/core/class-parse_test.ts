@@ -600,3 +600,18 @@ test('A5: an empty { } on its class line, or over two lines, is a class with no 
   assert.deepEqual(P('class A:::x {\n}'), { reason: 'syntax:3' })
   assert.equal(P('class A:::x {\n+y\n}').classes[0].members.length, 1)
 })
+
+test('A5: a name class or namespace declares may hold a keyword Mermaid reads only elsewhere', () => {
+  for (const id of ['data-class', 'my-style', 'class-name', 'call-log']) {
+    assert.equal(P(`class ${id}`).classes[0].id, id)
+  }
+
+  assert.equal(P('B --> call-log').classes[1].id, 'call-log')
+  assert.equal(P('call-log --> B').classes[0].id, 'call-log')
+  for (const body of ['data-class --> B', 'class my-note', 'namespace a-namespace {\nclass C\n}']) {
+    assert.deepEqual(P(body), { reason: 'syntax:2' }, body)
+  }
+})
+test('A5: a ::: in a label is text, so an empty { } may follow it', () => {
+  assert.equal(P('class A["hello:::there"] {\n}').classes[0].label, 'hello:::there')
+})
