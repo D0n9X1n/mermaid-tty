@@ -91,9 +91,13 @@ export function pick(prefer: string, candidates: readonly string[], fills: reado
   return best
 }
 
+// The text a picture prefers on a fill: what the text drawings put on a pill, except in solarized, whose lightest shade
+// (base3) reads on its node color. Unlike a drawing, a picture picks another color wherever this one doesn't read.
+const fillText = (p: Palette): string => (p.name === 'solarized' ? '#FDF6E3' : p.onFill!)
+
 // The palette's colors any text may take, in a fixed order: its canvas, surface and fill text first.
 function candidates(p: Palette): string[] {
-  const all = [p.background, p.surface, p.onFill, ...Object.values(p.roles), ...Object.values(p.series)]
+  const all = [p.background, p.surface, fillText(p), ...Object.values(p.roles), ...Object.values(p.series)]
   return [...new Set(all.filter((c): c is string => c !== null))]
 }
 
@@ -230,7 +234,7 @@ function curated(look: Curated): PictureTheme {
   const p = THEMES[look]
   const bg = p.background!
   const surface = p.surface!
-  const fill = p.onFill!
+  const fill = fillText(p)
   const r = p.roles as Record<keyof Palette['roles'], string>
   const series = Object.values(p.series) as string[]
   const all = candidates(p)

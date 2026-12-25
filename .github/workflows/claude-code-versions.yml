@@ -1,9 +1,10 @@
 name: Claude Code versions
 
 # Runs A9 against every Claude Code version published to npm, on three OSes, each OS and version as its own leg.
-# Every leg uploads its result as an artifact, pass or fail, and those artifacts are the record of what was tested: a
-# failing release never blocks later ones, a failed leg still turns the run red (GitHub's notification), and nothing is
-# written back to the repo. Retry one: gh workflow run claude-code-versions.yml -f version=X.Y.Z
+# Every leg that runs uploads its result as an artifact, pass or fail, and those artifacts are the record of what was
+# tested: a failing release never blocks later ones, a failed leg still turns the run red (GitHub's notification), a leg
+# that never got a runner is run again by a later schedule, and nothing is written back to the repo.
+# Retry one: gh workflow run claude-code-versions.yml -f version=X.Y.Z
 on:
   schedule:
     - cron: '41 */4 * * *'
@@ -25,7 +26,7 @@ jobs:
   list:
     runs-on: ubuntu-latest
     outputs:
-      versions: ${{ steps.untested.outputs.versions }}
+      legs: ${{ steps.untested.outputs.legs }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -38,17 +39,16 @@ jobs:
         run: |
           gh api --paginate "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" --jq '.artifacts[].name' > "$RUNNER_TEMP/artifacts.txt"
           npm view @anthropic-ai/claude-code versions --json > "$RUNNER_TEMP/published.json"
-          versions="$(node scripts/cc-versions.ts list "$RUNNER_TEMP/published.json" "$RUNNER_TEMP/artifacts.txt" "$VERSION")"
-          echo "versions=$versions" >> "$GITHUB_OUTPUT"
+          legs="$(node scripts/cc-versions.ts list "$RUNNER_TEMP/published.json" "$RUNNER_TEMP/artifacts.txt" "$VERSION")"
+          echo "legs=$legs" >> "$GITHUB_OUTPUT"
 
   a9:
     needs: list
-    if: needs.list.outputs.versions != '[]'
+    if: needs.list.outputs.legs != '[]'
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
-        version: ${{ fromJSON(needs.list.outputs.versions) }}
+        include: ${{ fromJSON(needs.list.outputs.legs) }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

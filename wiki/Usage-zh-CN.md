@@ -71,14 +71,14 @@ mermaid-tty 支持 Windows、macOS 和 Linux。`core/` 与 `hooks/` 中的运行
 | XY 图 | `xychart`、`xychart-beta`；可跟 `vertical` 或 `horizontal`。数值行显示 Mermaid 以柱高和折线点位置表示的数值，与 `showDataLabel` 的取值无关。 |
 | 象限图 | `quadrantChart` |
 
-关键字区分大小写。其他首行形式（包括 `flowchart-elk`）显示源码。
+首行关键字区分大小写。其他首行形式（包括 `flowchart-elk`）显示源码。
 
 只有所有语句都属于该类型支持的子集时才绘图。任何一条语句不受支持，整个代码块都会显示源码：mermaid-tty 从不只绘制图表的一部分。
 
 - 只有该类型解析器接受的样式、交互和无障碍语句才会被忽略。例如，流程图接受 `classDef`、`class`、`:::`、`style`、`linkStyle`、`click`、`accTitle` 和 `accDescr`；类图中的 `class` 则不会被忽略。颜色由插件主题决定。
 - frontmatter 中受支持的 `title:` 会作为加粗标题显示在图表上方。
 
-**已知限制。** frontmatter 扫描器只读取严格的 YAML 子集，不支持任意 YAML。配置支持嵌套映射和单行标量，不支持列表、流式集合、锚点或多行值。未加引号的小数配置值（如 `0.5`）会以 `config:<key>` 回退；数值仅接受安全范围内的十进制整数（[issue #7](https://github.com/D0n9X1n/mermaid-tty/issues/7)）。加引号会将值变成字符串，并不等价于原来的数值配置。配置也不是任意调整终端布局的接口。来自 frontmatter 或指令的配置项，只有在允许列表中才会绘制：mermaid-tty 支持的设置（`gitGraph.mainBranchName`、`gitGraph.mainBranchOrder`、`mindmap.colorBy`、`timeline.disableMulticolor`、`htmlLabels: true`），与已绘制效果相同的 Mermaid 设置（`gitGraph.showBranches: true`、`gitGraph.showCommitLabel: true`、取值为 `true` 或 `false` 的 `xyChart.showDataLabel`），以及经 Mermaid 12.2.0 验证只改变像素的设置：`theme`（Mermaid 的五个主题之一）、`logLevel`、`markdownAutoWrap`、取值 0.5 至 1 的 `pie.textPosition`、取值 500 至 2000 的 `quadrantChart.chartWidth` 与 `chartHeight`，以及取值 `0.5px` 至 Mermaid 默认值 `2px` 的 `themeVariables.pieStrokeWidth` 与 `pieOuterStrokeWidth`。其他设置、类型不符或超出范围的值会以 `config:<key>` 回退，包括 `wrap`；会改变 Mermaid 断字位置的字号与字体；所有颜色，因为任何颜色都可能与其上下层颜色相同而遮住文字；文字大小，因为 `0px` 会隐藏文字；换行宽度；以及所有 `sequence.*` 几何设置。
+**已知限制。** frontmatter 扫描器只读取严格的 YAML 子集，不支持任意 YAML。配置支持嵌套映射和单行标量，不支持列表、流式集合、锚点或多行值。加引号会将值变成字符串，并不等价于原来的数值配置。配置也不是任意调整终端布局的接口。来自 frontmatter 或指令的配置项，只有在允许列表中才会绘制：mermaid-tty 支持的设置（`gitGraph.mainBranchName`、`gitGraph.mainBranchOrder`、`mindmap.colorBy`、`timeline.disableMulticolor`、`htmlLabels: true`），与已绘制效果相同的 Mermaid 设置（`gitGraph.showBranches: true`、`gitGraph.showCommitLabel: true`、取值为 `true` 或 `false` 的 `xyChart.showDataLabel`），以及经 Mermaid 12.2.0 验证只改变像素的设置：`theme`（Mermaid 的五个主题之一）、`logLevel`、`markdownAutoWrap`、取值 0.5 至 1 的 `pie.textPosition`、取值 500 至 2000 的 `quadrantChart.chartWidth` 与 `chartHeight`，以及取值 `0.5px` 至 Mermaid 默认值 `2px` 的 `themeVariables.pieStrokeWidth` 与 `pieOuterStrokeWidth`。其他设置、类型不符或超出范围的值会以 `config:<key>` 回退，包括 `wrap`；会改变 Mermaid 断字位置的字号与字体；所有颜色，因为任何颜色都可能与其上下层颜色相同而遮住文字；文字大小，因为 `0px` 会隐藏文字；换行宽度；以及所有 `sequence.*` 几何设置。
 
 Git 提交图使用竖直分支泳道：`LR` 和 `TB` 的时间向下，`BT` 的时间向上。自动生成的提交 id 不显示；显式 id、消息和标签会显示。cherry-pick 使用 `◎` 和标签（默认 `cherry-pick:<id>`），不会画一条回到来源提交的连线。如果分支或合并的泳道会让人误认提交间的连接，就会回退。
 
@@ -150,7 +150,7 @@ mermaid-tty 回答 `/btw` 期间，提示符下方的状态行显示 `mermaid-tt
 
 新图表先以文本绘制。`mmdc` 在后台逐个渲染，完成后回复会带着图片重绘。图片使用你的 mermaid-tty 主题绘制：精选配色使用其颜色并铺满其背景；`default` 使用与 Claude Code 主题匹配的 Mermaid 深色或浅色主题，背景透明（见[配置与主题](Configuration-and-Themes-zh-CN)中的“图片”）。图片以 `securityLevel: strict` 渲染，按 `size` 选项的大小显示（默认紧凑），且不宽于可用列宽。
 
-只有 mermaid-tty 能解析的图表才会变成图片，因此图片不会显示文本渲染器拒绝的类型或语句，例如 HTML 标签、图标或图片节点。已解析但过宽、无法以文本绘制的图表，可以显示为图片。`mmdc` 运行的 Chromium 没有任何网络访问（包括本机回环），因此图表无法让它获取任何内容。每个图表在一个会话中最多渲染一次：如果图片缓存将其丢弃，它会回到文本绘制。
+只有 mermaid-tty 能解析的图表才会变成图片，因此图片不会显示文本渲染器拒绝的类型或语句，例如 HTML 标签、图标或图片节点。已解析但过宽、无法以文本绘制的图表，可以显示为图片。`mmdc` 运行的 Chromium 没有任何网络访问（包括本机回环），因此图表无法让它获取任何内容。每个图表在一个会话中，对每个主题和终端宽度最多渲染一次：如果图片缓存将其丢弃，它会回到文本绘制。`/clear` 之后，新的图表仍会显示为图片。
 
 以下情况保留文本绘制（文本渲染器无法绘制时显示源码）：
 
@@ -161,11 +161,11 @@ mermaid-tty 回答 `/btw` 期间，提示符下方的状态行显示 `mermaid-tt
 - Mermaid 为它绘制的 SVG 使用了 Mermaid 自身图表所用固定集合以外的元素或属性，或引用了自身以外的任何内容（mermaid-tty 先渲染 SVG 并检查，再生成图片）；
 - `mmdc` 缺失、失败、超过 30 秒，或生成的图片超过 2 MiB、高于 255 行，或在可用宽度下过宽而无法阅读。
 
-每张图片都在系统临时文件夹中自己的 `mermaid-tty.XXXXXX` 文件夹里渲染，完成后立即删除。终端会话结束时，mermaid-tty 还会删除渲染仍占用的文件夹；会话开始或结束时，会清除崩溃的会话遗留的、超过十分钟的 `mermaid-tty.*` 文件夹。会话关闭后，磁盘上不会留下任何图片文件。
+每张图片都在系统临时文件夹中自己的 `mermaid-tty.<token>.XXXXXX` 文件夹里渲染，完成后立即删除。终端会话结束时，mermaid-tty 还会删除渲染仍占用的文件夹；会话开始或结束时，会清除崩溃的会话遗留的、超过十分钟的 `mermaid-tty.*` 文件夹。会话关闭后，磁盘上不会留下任何图片文件。
 
 `claude --debug` 会记录未使用图片的原因。运行 `/mermaid-tty text` 可在本次会话中保留文本绘制，运行 `/mermaid-tty images off` 可在所有会话中保留；`/mermaid-tty diagram` 和 `/mermaid-tty images auto` 重新启用图片。`/mermaid-tty images on` 跳过终端检查，适用于能显示 kitty 图形但不在上述列表中的终端；其他条件仍然适用，无法显示图片的终端会显示空白或替代文本。`/copy` 仍然复制源码。
 
-在 tmux 或 RMUX 中显示图片需要 `bin/claude-tmux.py`，它随插件提供，在 macOS 和 Linux 上用 Python 3.9 或更高版本运行（需要 POSIX pty；Windows 上的 RMUX 不需要启动器，见下文）。Claude Code 在 [anthropics/claude-code#100146](https://github.com/anthropics/claude-code/issues/100146) 中跟踪由它自己包裹这些命令。Claude Code 在其中发送的 kitty 图像命令（`ESC _ G …`）未经包裹，会被多路复用器丢弃。该启动器在 pty 中运行 `claude`，在 Claude Code 自身的输出中把每条命令改写为 `ESC P tmux; … ESC \`（内部 ESC 加倍），因此按顺序写出。只有当 `$TMUX` 已设置、窗格实际生效的 `allow-passthrough`（`#{allow-passthrough}`）为 `on` 或 `all`、标准输入和输出都是终端、且底层终端为 kitty、Ghostty 或 SonicTerm（tmux 3.3 及以上版本根据所连接客户端的 XTVERSION 报告为 `#{client_termtype}`；RMUX 不保存该信息，则取会话的 `TERM_PROGRAM`，且仅当该会话自身的 `update-environment` 包含它时才采信）时才包裹。此时它设置 `CLAUDE_CODE_FORCE_TERMINAL_IMAGES=1` 和 `MERMAID_TTY_TMUX_IMAGES=1`，后者让 mermaid-tty 的 `auto` 设置在 tmux 中显示图片；否则原样运行 `claude`。安装方法：`set -g allow-passthrough on`，写入 `~/.tmux.conf`，RMUX 则写入 `~/.rmux.conf`（RMUX 还需在其中加入 `set -ga update-environment TERM_PROGRAM`），以及 `alias claude='python3 ~/.claude/plugins/marketplaces/mermaid-tty/bin/claude-tmux.py'`。它只改写单独出现的 kitty 命令，不改写位于其他控制字符串内或已包裹的命令，超过 8 MiB 的命令原样传递。它把 SIGTERM、SIGHUP 和 SIGINT 转发给 Claude Code，在终端输入结束时向其发送挂断信号，随其挂起并在 `fg` 后恢复，还原终端设置，并以 Claude Code 的退出方式退出。同时连接多个客户端，或从另一个终端重新连接后，请重新启动 Claude Code：启动器在启动时做出判断。screen 和 Zellij 保留文本。`/mermaid-tty images on` 会跳过 mermaid-tty 自身的检查，但没有启动器时多路复用器仍会丢弃图像命令，图片位置保持空白；在这种情况下请使用 `auto`。
+在 tmux 或 RMUX 中显示图片需要 `bin/claude-tmux.py`，它随插件提供，在 macOS 和 Linux 上用 Python 3.9 或更高版本运行（需要 POSIX pty；Windows 上的 RMUX 不需要启动器，见下文）。Claude Code 在 [anthropics/claude-code#100146](https://github.com/anthropics/claude-code/issues/100146) 中跟踪由它自己包裹这些命令。Claude Code 在其中发送的 kitty 图像命令（`ESC _ G …`）未经包裹，会被多路复用器丢弃。该启动器在 pty 中运行 `claude`，在 Claude Code 自身的输出中把每条命令改写为 `ESC P tmux; … ESC \`（内部 ESC 加倍），因此按顺序写出。只有当 `$TMUX` 已设置、窗格实际生效的 `allow-passthrough`（`#{allow-passthrough}`）为 `on` 或 `all`、标准输入和输出都是终端、且底层终端为 kitty、Ghostty 或 SonicTerm（tmux 3.3 及以上版本根据所连接客户端的 XTVERSION 报告为 `#{client_termtype}`；RMUX 不保存该信息，则取会话的 `TERM_PROGRAM`，且仅当该会话自身的 `update-environment` 包含它时才采信）时才包裹。此时它设置 `CLAUDE_CODE_FORCE_TERMINAL_IMAGES=1` 和 `MERMAID_TTY_TMUX_IMAGES=1`，后者让 mermaid-tty 的 `auto` 设置在 tmux 中显示图片；否则原样运行 `claude`。安装方法：`set -g allow-passthrough on`，写入 `~/.tmux.conf`，RMUX 则写入 `~/.rmux.conf`（RMUX 还需在其中加入 `set -ga update-environment TERM_PROGRAM`），以及 `alias claude='python3 ~/.claude/plugins/marketplaces/mermaid-tty/bin/claude-tmux.py'`。它只改写单独出现的 kitty 命令，不改写位于其他控制字符串内或已包裹的命令，超过 8 MiB 的命令原样传递。它把 SIGTERM、SIGHUP 和 SIGINT 转发给 Claude Code，在终端输入结束时向其发送挂断信号，随其挂起（Ctrl-Z）并在 `fg` 后恢复，还原终端设置，并以 Claude Code 的退出方式退出。同时连接多个客户端，或从另一个终端重新连接后，请重新启动 Claude Code：启动器在启动时做出判断。screen 和 Zellij 保留文本。`/mermaid-tty images on` 会跳过 mermaid-tty 自身的检查，但没有启动器时多路复用器仍会丢弃图像命令，图片位置保持空白；在这种情况下请使用 `auto`。
 
 在 Windows 上，RMUX 会自行把 Claude Code 的 kitty 命令转发给 SonicTerm，因此不需要启动器，但前提是 RMUX 服务器用 OpenConsole 的 `conpty.dll` 承载该窗格。RMUX 0.10.0 用 Windows 内置的 ConPTY 承载每个窗格，而它会丢弃这些命令，因此其窗格保留文本。经过构建、会从其旁边的 `conpty` 文件夹加载 `conpty.dll` 与 `OpenConsole.exe`（从 SonicTerm 自己的 `conpty` 文件夹复制）的服务器会传递这些命令；[SonicTerm](https://github.com/D0n9X1n/SonicTerm) wiki 的“终端复用器”页面说明了如何查看哪个控制台运行时承载某个服务器的窗格。然后在 `%USERPROFILE%\.rmux.conf` 中设置 `set -g allow-passthrough on`，重启 RMUX 服务器，并在设置了 `MERMAID_TTY_TMUX_IMAGES=1` 和 `CLAUDE_CODE_FORCE_TERMINAL_IMAGES=1` 的窗格中启动 Claude Code。只为 SonicTerm 中这样的窗格设置它们：在其他地方图像命令会被丢弃，图片位置保持空白。以上在 Windows 11 上用这样构建的 RMUX 0.10.0、SonicTerm 1.4.3 和 mermaid-tty 1.1.4 检查过。
 
@@ -189,15 +189,15 @@ mermaid-tty 回答 `/btw` 期间，提示符下方的状态行显示 `mermaid-tt
 claude --debug
 ```
 
-每次未命中缓存的回退都会向调试日志写入 `mermaid-tty fallback: <reason>`。使用 `claude --debug-file <path>` 指定日志文件。结果按源码、宽度和主题缓存；条目被淘汰或启动新会话后，会再次记录原因。
+每次未命中缓存的回退都会向调试日志写入 `mermaid-tty fallback: <reason>`。使用 `claude --debug-file <path>` 指定日志文件。结果按源码、宽度、主题和交叉线设置缓存；条目被淘汰或启动新会话后，会再次记录原因。
 
 原因码可能带源码行号后缀，如 `html:3`。行号从围栏正文第一行开始，包含 frontmatter。下表将相关原因归为一组。
 
 | 原因码 | 含义 |
 |---|---|
 | `unknown-type`、`fallback:<keyword>`、`disabled:<type>` | 未知首行关键字、明确只显示源码的关键字，或不支持的图表类型。 |
-| `header`、`syntax`、`syntax:<line>` | 首行形式无效，或语句超出支持的子集。 |
-| `directive` | frontmatter 之后出现的 `%%{` 不是独占一行、设置为严格 JSON 的 `init` 或 `initialize` 指令（不得含 `null`、数组、空对象或 `config` 键），或双引号外出现行内 `%%`。 |
+| `header`、`syntax`、`syntax:<line>` | 首行形式无效（包括 `sequenceDiagram` 之后还有文字），或语句超出支持的子集。 |
+| `directive` | frontmatter 之后出现的 `%%{` 不是独占一行、设置为严格 JSON 的 `init` 或 `initialize` 指令（不得含 `null`、数组、空对象或 `config` 键），或双引号外出现行内 `%%`；或流程图、ER 图、类的 `{ }` 中只有 `%%` 的行，以及 gantt、journey、timeline 首行之前只有 `%%` 的行：Mermaid 要求 `%%` 后至少有一个字符才视为注释。 |
 | `frontmatter`、`title`、`repeat:<line>`、`repeat:header` | 不支持的 YAML 或标题形式，或标题、id、声明重复。 |
 | `config:htmlLabels` | 除取值为布尔值 `true` 的 `htmlLabels` 或 `flowchart.htmlLabels` 外的任何 `htmlLabels` 设置；Mermaid 的非 HTML 标签采用不同的文本规则。 |
 | `config:<key>` | 不在允许列表中的配置项（包括 `%%{wrap}%%` 设置的 `wrap`）、Mermaid 不接受的值类型、不支持的类似数值的配置标量，或无效的 gitGraph 主分支名称或顺序。 |
@@ -212,6 +212,7 @@ claude --debug
 | `id-collision`、`id-clash` | id 与节点、边框或内部生成的所有者 id 冲突。 |
 | `unclosed-subgraph`、`unclosed-frame`、`cluster-edge` | 块未闭合，或图布局无法放置指向簇的连线。 |
 | `invisible-label` | 无法忠实显示不可见流程图连线上的标签。 |
+| `style` | 流程图的 `style` 指向没有任何语句声明的 id，例如子图的标题。Mermaid 会为它添加一个节点。 |
 | `scope:<line>`、`mark-label:<line>` | 状态跨越不兼容的作用域，或给特殊状态标记添加了描述。 |
 | `semicolon`、`hash` | 状态图文本中的分号，或时序图 id、别名、标题、分组框标签中的井号，或 `#9829;` 这样的实体，会被解析为其他含义。时序图语句在 `;` 处拆分，消息、注释和条件文本在 `#` 处结束，与 Mermaid 一致。 |
 | `keyword`、`id`、`create`、`destroy`、`destroyed`、`inactive`、`undeclared` | 时序图消息或注释使用了关键字，或后跟空格的数字（Mermaid 会拒绝）；或不支持的生命周期或激活用法；或只出现在 `activate`、`deactivate`、`destroy` 中的 id（Mermaid 会失败）。`participant end`、`participant 42` 这样的声明可以绘制。 |
@@ -233,6 +234,7 @@ claude --debug
 | 原因码 | 含义 |
 |---|---|
 | `label-missing`、`label-dup`、`label-misplaced`、`label-unbound` | 文字缺失、重复、错位，或脱离了所属节点或行。 |
+| `emphasis` | 非文字单元格被标记为粗体或斜体。 |
 | `edge-disconnected`、`end-misplaced`、`head-extra`、`head-on-junction`、`line-dangling` | 连线、端点或箭头缺失、错位、多余或有歧义。 |
 | `crossing-ambiguous`、`merge-ambiguous`、`line-glyph` | 交叉、合并路径或线条字形会暗示错误的连接或线型。 |
 | `overwrite`、`frame-broken`、`node-outside-frame`、`edge-outside-frame`、`edge-crosses-frame` | 单元格冲突、边框未闭合、节点画在其所属子图边框之外、内部连线越出了所属边框，或连线穿过了与其两端都无关的边框（或多次穿过同一边框）。 |
@@ -247,7 +249,8 @@ claude --debug
 **不同字段有不同的文本规则。** 规则以 Mermaid 12.2.0 的实际显示结果为准，而不只是以能否解析为准，均在 Chrome 中以 `securityLevel: strict` 核对：
 
 - HTML 类字段拒绝 Mermaid 会解码、删除或改写的实体引用和标记。普通的 `Q&A`、`Q & A` 和 `a < b` 可以保持原样；HTML 标签中的 `a<b` 则不行。其他图表拒绝 Mermaid 的 `#name;`、`#123;` 实体及内部实体标记。流程图标签把十进制编码（如 `#35;`、`#9829;`）和 Mermaid 会显示的名称（如 `#quot;`）画成对应字符；未知名称、控制字符或空白编码，以及解码后成为标记的编码仍会回退。
-- 流程图把 `A <-- text --> B`（以及 `<-. .->`、`<== ==>`）画成双箭头；`<--o` 之类的混合端标记只画 Mermaid 所画的箭头端；以一段引号开头的标签如 `["a" b]` 画成 `a b`；跨多行的 `@{ … }`（首行只有 `id@{`，每行一个 `key: value`，缩进一致）；Markdown 字符串 `` "`…`" `` 画出其文字。Markdown 粗体和斜体（`**b**`、`__b__`、`*i*`、`_i_`、`***both***`）以 SGR 粗体和斜体画在 Mermaid 强调的字符上：流程图的 Markdown 字符串和 `@{ label }`，状态图的描述、转换、注释以及作为标签显示的 id，类图的标签、关系标签和注释，ER 图的别名、关系标签、子图标题和属性注释，以及思维导图标签。粗体和斜体从不表示角色，所以 mono 主题仍靠字形和端帽区分角色。其他改变文字的 Markdown 仍会回退：转义、代码片段、同种样式的嵌套，以及类名、注解或成员、ER 实体名、状态图复合状态标题中的强调。流程图标签拒绝 `fa:fa-user` 之类的图标标记、`$$...$$` 数学公式以及字面的 `\n`。普通的 `snake_case`、`_private`、`a*b` 和 `C:\Users` 可以保持原样。除饼图和 gitGraph 外，空的 `accTitle:` 或 `accDescr:` 会回退：Mermaid 会把下一行读作其文字。类图注释中的字面 `\n` 原样显示。
+- 流程图把 `A <-- text --> B`（以及 `<-. .->`、`<== ==>`）画成双箭头；`<--o` 之类的混合端标记只画 Mermaid 所画的箭头端；以一段引号开头的标签如 `["a" b]` 画成 `a b`；跨多行的 `@{ … }`（首行只有 `id@{`，每行一个 `key: value`，缩进一致）；Markdown 字符串 `` "`…`" `` 画出其文字。Markdown 粗体和斜体（`**b**`、`__b__`、`*i*`、`_i_`、`***both***`）以 SGR 粗体和斜体画在 Mermaid 强调的字符上：流程图的 Markdown 字符串和 `@{ label }`，状态图的描述、转换、注释以及作为标签显示的 id，类图的标签、关系标签和注释，ER 图的别名、关系标签、子图标题和属性注释，以及思维导图标签。粗体和斜体从不表示角色，所以 mono 主题仍靠字形和端帽区分角色。其他改变文字的 Markdown 仍会回退：转义、代码片段、同种样式的嵌套，以及类名、注解或成员、ER 实体名、状态图复合状态标题中的强调。流程图标签拒绝 `fa:fa-user` 之类的图标标记和 `$$...$$` 数学公式，子图标题还拒绝字面的 `\n`。普通的 `snake_case`、`_private`、`a*b` 和 `C:\Users` 可以保持原样。除饼图和 gitGraph 外，空的 `accTitle:` 或 `accDescr:` 会回退：Mermaid 会把下一行读作其文字。类图注释中的字面 `\n` 原样显示。
+- 名称按 Mermaid 自己的读法处理。时序图参与者可以是用空格或 `-` 连接的多个单词，如 `API Gateway` 或 `web-app`，时序图关键字不区分大小写。流程图子图可以使用由多个单词组成的不带引号的标题。状态 id 在转换中不能含 `-`，因为 Mermaid 拒绝 `in-progress --> done`；请用 `state "In progress" as inProgress` 为它添加描述。在流程图中，第一个单词含 `@` 的标签，或紧跟在 `(` 之后以 `-` 开头的标签，需要加引号。甘特图任务若以日期结束，需要 `dateFormat` 语句。
 - 支持多行的字段会在 `<br>`、`<BR>`、`<br/>` 和 `<br />` 处换行。别名、边框标题等单行字段即使在 Mermaid 中支持换行，也可能回退。时间线只按小写 `<br>` 换行；饼图切片及用户旅程的任务、分区保留换行标记原文；旅程中的参与者则拒绝这些标记。标题采用保守的净化检查，任何 `<` 都会回退。
 - 关闭 HTML 标签会改变 Mermaid 的文本渲染。frontmatter 中的 `htmlLabels` 或嵌套 `*.htmlLabels` 只接受布尔值 `true`；其他值都会回退，包括加引号的 `"true"`。
 - 不同语法中的空白并非都可互换：饼图和 gitGraph 拒绝双引号外的特殊空白；思维导图和象限图拒绝首行或空白行中的特殊空白。使用普通空格和制表符作为分隔符最稳妥。

@@ -146,3 +146,22 @@ test('A6.command: images on draws an Image where detection says no, and auto ret
   await IMAGES($, 'auto')
   expect((await ui.find({ key: 'mermaid-0' }))?.type).toBe('Box')
 })
+
+// /clear and a resume in the session end the conversation, not the process, and no session.start follows them.
+for (const reason of ['clear', 'resume']) {
+  test(`A6.hook-tests: a new diagram still gets its picture after the session ends by ${reason}`, async ($, on) => {
+    const runs = world(on, { TERM: 'xterm-kitty' })
+    on('session.end', async (_$: any, e: any) => ({ sessionId: e.sessionId }))
+    on('session.start', async (_$: any, e: any) => ({ cwd: e.cwd }))
+    on('command.register', async () => ({ value: undefined }))
+    on('ui.status', async () => ({ value: undefined }))
+    store(on)
+    await $.session.start({ cwd: '/w', surface: 'terminal' } as any)
+
+    await $.session.end({ reason, sessionId: 's1', resume: { id: 's1' } } as any)
+    const ui = await mount($, `flowchart TD\nAfter${reason} --> X2`)
+
+    expect((await ui.find({ key: 'mermaid-0' }))?.type).toBe('Image')
+    expect(backgrounds(runs).length).toBeGreaterThan(0)
+  })
+}

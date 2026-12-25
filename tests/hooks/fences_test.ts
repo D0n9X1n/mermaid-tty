@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { splitFences, type Segment } from '../../hooks/fences.ts'
+import { apartFrom, split, splitFences, type Segment } from '../../hooks/fences.ts'
 
 const F = '```mermaid\nflowchart TD\nA-->B\n```\n'
 const CR = 'Hi\r\n```mermaid\r\nflowchart TD\r\nA-->B\r\n```\r\nBye'
@@ -443,4 +443,163 @@ test('a line of inline HTML read as an HTML block never hides the fence that fol
       JSON.stringify(r),
     )
   }
+})
+
+// The prose after the first diagram of reply, as it is drawn apart from it.
+const apart = (reply: string) => {
+  const r = split(reply)
+  const drawn = r.segments.findIndex((s) => s.kind === 'mermaid')
+  return r.segments
+    .slice(drawn + 1)
+    .map((_, k) => apartFrom(r, drawn, drawn + 1 + k))
+    .join('')
+}
+const IN_ITEM = '1. a\n\n   ```mermaid\n   A\n   ```\n'
+
+test('text after a diagram in a list item loses the indentation of the items it goes on with, and no more', () => {
+  for (const [after, want] of [
+    // The item's own text and its nested list.
+    ['\n   text\n\n     - nested\n', '\ntext\n\n  - nested\n'],
+    // The next item, and all after it, stay as written, after a blank line that ends what the text left open: without
+    // one, `2.` would go on with the paragraph above it.
+    ['\n   text\n2. next\n\n   more\n', '\ntext\n\n2. next\n\n   more\n'],
+    // A code block keeps its own indentation, a tab in it included; line ends and blank lines are kept.
+    ['   ```js\r\n     f()\r\n   \tg()\r\n\r\n   ```\r\n', '```js\r\n  f()\r\n\tg()\r\n\r\n```\r\n'],
+    // A tab after the indentation is the columns it spans there.
+    ['   \tprose\n', ' prose\n'],
+    // A lazy line goes on with the item's paragraph, so the item goes on after it; a new block does not.
+    ['   first\nlazy\n\n    next\n', 'first\nlazy\n\n next\n'],
+    ['   first\n# Heading\n\n    code\n', 'first\n\n# Heading\n\n    code\n'],
+    // Indented code, a heading, its underline or a heading in a nested item is no paragraph to go on with.
+    ['       code\noutside\n\n    code\n', '    code\n\noutside\n\n    code\n'],
+    ['   Title\n   ===\noutside\n\n    code\n', 'Title\n===\n\noutside\n\n    code\n'],
+    ['   - # Done\noutside\n\n    code\n', '- # Done\n\noutside\n\n    code\n'],
+    ['   > # Done\noutside\n\n    code\n', '> # Done\n\noutside\n\n    code\n'],
+    ['   -\noutside\n\n    code\n', '-\n\noutside\n\n    code\n'],
+    // A tag alone inside the item goes on with its paragraph.
+    ['   first\n   <br>\nlazy\n\n    next\n', 'first\n<br>\nlazy\n\n next\n'],
+    // A line that ends a code block's item ends the block, whose closing run then says so.
+    ['   ```\n   x\ny\n\n    z\n', '```\nx\n```\n\ny\n\n    z\n'],
+  ] as const) {
+    assert.equal(apart(IN_ITEM + after), want, JSON.stringify(after))
+  }
+})
+test('text after a diagram in a nested item loses only what the items it is still in take', () => {
+  const nested = '- a\n  - b\n\n    ```mermaid\n    A\n    ```\n'
+  // This fence is indented four columns, so it is not drawn, and the reply is one segment of prose.
+  assert.equal(split(nested).segments.length, 1)
+  const inner = '- - b\n\n   ```mermaid\n   A\n   ```\n  still in the outer\n\n      code\n'
+  assert.equal(apart(inner).includes('still in the outer'), true)
+})
+test('a code block after a diagram keeps the tabs in it, past a quote, HTML or a marker on its line too', () => {
+  const code = 'all:\n   \tgo build\n'
+  for (const [before, want] of [
+    ['', ''],
+    ['   > Build locally.\n\n', '> Build locally.\n\n'],
+    ['   <details>\n\n', '<details>\n\n'],
+  ] as const) {
+    const after = `${before}   \`\`\`makefile\n   ${code}   \`\`\`\n`
+    assert.equal(apart(IN_ITEM + after), `${want}\`\`\`makefile\nall:\n\tgo build\n\`\`\`\n`, JSON.stringify(after))
+  }
+
+  // On a list item's own line, and as indented code.
+  assert.equal(apart(`${IN_ITEM}   > q\n   - \`\`\`\n     \tx\n     \`\`\`\n`), '> q\n- ```\n  \tx\n  ```\n')
+  assert.equal(apart(`${IN_ITEM}\n       all:\n       \tgo\n`), '\n    all:\n    \tgo\n')
+})
+test('after a quote in a list item, code blocks are still followed to their real ends', () => {
+  const make = '   ```makefile\n   all:\n   \tgo build\n   ```\n'
+  const made = '```makefile\nall:\n\tgo build\n```\n'
+  for (const [after, want] of [
+    // A run indented four columns or more is content, not a closer, and stays one when a tab indents it.
+    ['   ~~~text\n       ~~~\n   \tfoo\n   ~~~\n', '~~~text\n    ~~~\n\tfoo\n~~~\n'],
+    ['   - x\n     ```\n     \t```\n     ```\n', '- x\n  ```\n     ```\n  ```\n'],
+    // A fence left open ends with its nested item.
+    [
+      `   - example\n     \`\`\`text\n     Hello\n   end\n\n${make}`,
+      `- example\n  \`\`\`text\n  Hello\nend\n\n${made}`,
+    ],
+    // Raw HTML runs past a blank line to its end, and a fence in it opens nothing.
+    [`   <pre>\n\n   \`\`\`\n   </pre>\n${make}`, `<pre>\n\n\`\`\`\n</pre>\n${made}`],
+    [`   <!-- note -->\n${make}`, `<!-- note -->\n${made}`],
+    // An inline tag starts no HTML block, a block's tag does, and an item's end closes one.
+    [`   <b>Note</b>\n   \`\`\`\n   x\n\n   \`\`\`\n${make}`, `<b>Note</b>\n\`\`\`\nx\n\n\`\`\`\n${made}`],
+    ['   - x\n   <div>\n   \ty\n# Next\n', '- x\n<div>\n\ty\n\n# Next\n'],
+    // A lazy line goes on with the quote's paragraph, and the item goes on after it.
+    [`   > more\nlazy\n\n${make}`, `> more\nlazy\n\n${made}`],
+  ] as const) {
+    assert.equal(apart(`${IN_ITEM}   > q\n\n${after}`), `> q\n\n${want}`, JSON.stringify(after))
+  }
+})
+test('text right after a quote goes on with it only where the quote ends in a paragraph', () => {
+  const next = 'Run it:\n\n    npm test\n'
+  // After these the text is outside the item, so its code keeps all its indentation.
+  for (const quote of [
+    ['> | Job | Status |', '> | --- | --- |', '> | Test | Failed |'],
+    ['> Latency | Status', '> --- | ---', '> <100 ms | OK', '> <kbd>C</kbd> | Stop'],
+    ['> Title', '> ==='],
+    ['> <div>x</div>'],
+    ['> ```', '> x', '> ```'],
+    ['> > # Done'],
+    ['> > # Done', '> x', '> ==='],
+    ['> x', '>'],
+  ]) {
+    const text = quote.join('\n')
+    assert.equal(apart(`${IN_ITEM}\n   ${quote.join('\n   ')}\n${next}`), `\n${text}\n\n${next}`, text)
+  }
+
+  // An item right after a quote starts a paragraph of its own, whose underline and table are read as such.
+  for (const item of ['- Title\n  ===', '1. a | b\n   --- | ---\n   x | y']) {
+    const reply = `${IN_ITEM}\n   > q\n   ${item.replaceAll('\n', '\n   ')}\n${next}`
+    assert.equal(apart(reply), `\n> q\n${item}\n\n${next}`, item)
+  }
+
+  // After these it is still in the item, and so is the line after it.
+  for (const quote of [['> x'], ['> # Done', '> x'], ['> - x'], ['> > x']]) {
+    const text = quote.join('\n')
+    assert.equal(apart(`${IN_ITEM}\n   ${quote.join('\n   ')}\n${next}`), `\n${text}\nRun it:\n\n npm test\n`, text)
+  }
+})
+test('no diagram draws after a lazy line of a block quote, where this scanner is not sure of the Markdown', () => {
+  const reply = '> quote\nlazy\n\n```mermaid\nA\n```\n'
+  assert.equal(splitFences(reply).length, 1)
+  assert.equal(splitFences(reply.replace('lazy\n', '')).length, 2)
+})
+test('a lone tag after a list hides no later diagram, and no example of one', () => {
+  const diagram = '\n```mermaid\nA\n```\n'
+  const drawn = (reply: string) => splitFences(reply).filter((s) => s.kind === 'mermaid').length
+  for (const text of [
+    '- a\n<br>\n## Next\n',
+    '1. a\n<br/>\n2. b\n\nHere:\n',
+    '- a\n  - b\n  <br>\n  - c\n',
+    '- a\n<br>\n- b:\n  ```sh\n  npm test\n  ```\n\n## Next\n',
+  ]) {
+    assert.equal(drawn(text + diagram), 1, text)
+  }
+
+  const example = '- ````markdown\n  # x\n\n  ```mermaid\n  A\n  ```\n  ````\n'
+  assert.equal(drawn(`- <sub>Note.\n</sub>\n${example}`), 0)
+})
+test('text around a lone tag that renderers read in two ways stays as written', () => {
+  const code = '\n    npm test\n'
+  const note = '   - <sub>Note.\n   </sub>\n'
+  for (const text of [
+    `   first\n<br>\n${code}`,
+    `   > Expected\n   <br>\n   > Actual\nRun:\n${code}`,
+    `   a | b\n   --- | ---\n   x | y\n   <br>\n   > z\nRun:\n${code}`,
+    `${note}   - Run:\n     \`\`\`sh\n     x\n\n     y\n     \`\`\`\n`,
+  ]) {
+    assert.equal(apart(IN_ITEM + text), text)
+  }
+
+  // Before a diagram such a tag changes nothing after it, though a blank line in the diagram would end its HTML.
+  assert.equal(apart(`1. a:\n${note}   \`\`\`mermaid\n   A\n\n   B\n   \`\`\`\n   b\n2. c\n`), 'b\n\n2. c\n')
+})
+test('the list items a line is in are not copied for each line', () => {
+  const n = 1000
+  const { places } = split(`${'- '.repeat(n)}item\n${'x\n'.repeat(n)}`)
+  assert.equal(new Set(places.map((p) => p.item)).size, 1)
+})
+test('at the top level, text after a diagram stays as written', () => {
+  const reply = '```mermaid\nA\n```\n     code\n- x\n\n  y\n'
+  assert.equal(apart(reply), '     code\n- x\n\n  y\n')
 })

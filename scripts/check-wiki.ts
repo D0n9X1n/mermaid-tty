@@ -14,14 +14,22 @@ const pages = new Map<string, string>()
 const twin = (p: string) => (p.endsWith(ZH) ? p.slice(0, -ZH.length) : p + ZH)
 let names: string[] = []
 try {
-  names = readdirSync(dir, { recursive: true })
-    .map(String)
-    .filter((f) => f.endsWith('.md'))
+  names = readdirSync(dir, { recursive: true }).map(String)
 } catch {
   errors.push('wiki/: directory missing')
 }
 
 for (const f of names) {
+  if (!f.endsWith('.md')) {
+    // The publisher copies only pages, and the release compares the whole folder with the published wiki. A nested
+    // page's folder is reported once, by its page.
+    if (!names.some((page) => page.endsWith('.md') && (page.startsWith(`${f}/`) || page.startsWith(`${f}\\`)))) {
+      errors.push(`wiki/${f.replaceAll('\\', '/')}: only Markdown pages are allowed`)
+    }
+
+    continue
+  }
+
   if (/[\\/]/.test(f)) {
     errors.push(`wiki/${f.replaceAll('\\', '/')}: nested pages are not allowed`)
   } else {

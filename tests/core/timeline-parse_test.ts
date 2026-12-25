@@ -140,3 +140,8 @@ test('A5.errors: entity markers and unsupported characters fall back in every fi
 
   assert.equal(P('timeline\ntitle Q&A > x\n2002').title, 'Q&A > x')
 })
+
+test('A5.errors: a line that starts with one % is a comment to Mermaid, so it falls back; a later % is text', () => {
+  assert.deepEqual(P('timeline\n2001 : a\n% growth : b'), { reason: 'syntax:3' })
+  assert.equal(P('timeline\n5% growth : a').sections[0].periods[0].text, '5% growth')
+})

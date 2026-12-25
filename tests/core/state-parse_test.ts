@@ -233,13 +233,15 @@ test('A5: styling and accessibility draw nothing; a bare id declares a state; ::
   const m = parseState(readSource('---\ntitle: Machine\n---\nstateDiagram\n[*] --> s1') as any) as any
   assert.deepEqual([m.title, m.graph.title, m.graph.nodes.length], ['Machine', null, 2])
 })
-test('A5.errors: a keyword in another case or starting a longer word, a bad header, or a line Mermaid reads as a direction falls back', () => {
+test('A5.errors: a keyword in any case, a bad header, or a line Mermaid reads as a direction falls back', () => {
   for (const [body, why] of [
     ['Note left of s1 : x', 'syntax:2'],
     ['STATE x {\n}', 'syntax:2'],
-    ['stated', 'syntax:2'],
     ['state', 'syntax:2'],
-    ['notes --> x', 'syntax:2'],
+    ['a --> note', 'syntax:2'],
+    ['a --> default', 'syntax:2'],
+    ['scale --> a', 'syntax:2'],
+    ['click --> a', 'syntax:2'],
     ['Direction LR', 'syntax:2'],
     ['direction lr', 'syntax:2'],
     ['direction TD', 'syntax:2'],
@@ -289,6 +291,10 @@ test('A5.errors: a note or accDescr block with no end, an end note in another fo
 test('A5.errors: an id Mermaid drops or shares, a styling or click line it reads otherwise, and text after : it splits fall back', () => {
   for (const [body, why] of [
     ['[*] --> root', 'syntax:2'],
+    ['root-->a', 'syntax:2'],
+    ['in-progress --> done', 'syntax:2'],
+    ['a --> in-progress', 'syntax:2'],
+    ['in-progress : x', 'syntax:2'],
     ['state root {\n}', 'syntax:2'],
     ['a --> t0', 'id-collision'],
     ['classDef hot\na --> b', 'syntax:2'],
@@ -309,8 +315,8 @@ test('A5.errors: an id Mermaid drops or shares, a styling or click line it reads
     assert.deepEqual(P(body), { reason: why }, body)
   }
 
-  const g = P('s1 : at 10:30\ns1 --> long-name : a:b\nclick s1 "https://x" "tip"').graph
-  assert.deepEqual([g.nodes[0].rows[0].text, g.nodes[1].id, g.edges[0].label], ['at 10:30', 'long-name', 'a:b'])
+  const g = P('s1 : at 10:30\ns1 --> long_name : a:b\nclick s1 "https://x" "tip"').graph
+  assert.deepEqual([g.nodes[0].rows[0].text, g.nodes[1].id, g.edges[0].label], ['at 10:30', 'long_name', 'a:b'])
 })
 test('A5.errors: a state or composite mentioned in two regions of one composite falls back, as Mermaid moves it to the last', () => {
   for (const [body, why] of [
@@ -464,4 +470,41 @@ test('X3.emphasis: a state transition label reads each <br> as a newline: a bloc
   assert.deepEqual(P('A --> B : a<br>- **b**'), { reason: 'markdown' })
   assert.equal(P('A --> B : **a<br>b**').graph.edges[0].label, emphasize('**a<br>b**', true))
   assert.equal(P('A\nnote left of A : a<br>- **b**').graph.nodes[0].note.text, emphasize('a<br>- **b**'))
+})
+
+test('A5: a state id that only starts with a keyword is a state, and a keyword right before a mark is one too', () => {
+  const ids = [
+    'state1',
+    'notes',
+    'classify',
+    'styled',
+    'hidden',
+    'clickable',
+    'stated',
+    'accTitle',
+    'direction',
+    'note',
+  ]
+  assert.deepEqual(
+    P(ids.map((id) => `${id}-->z`).join('\n')).graph.nodes.map((n: any) => n.id),
+    [ids[0], 'z', ...ids.slice(1)],
+  )
+})
+test('A5: default, click, href and scale are keywords at the root and states in a composite, as in Mermaid', () => {
+  for (const id of ['default', 'click', 'href', 'scale', 'stateDiagram']) {
+    assert.equal(P(`state A {\n${id} --> x\ny --> ${id}\n}`).graph.edges[1].to, id)
+    assert.deepEqual(P(`${id} --> x`), { reason: 'syntax:2' }, id)
+    assert.deepEqual(P(`x --> ${id}`), { reason: 'syntax:2' }, id)
+  }
+})
+test('A5: an id with a - is read after state, where Mermaid reads one', () => {
+  assert.equal(P('state "In progress" as in-progress').graph.nodes[0].id, 'in-progress')
+  assert.equal(P('state in-progress {\na --> b\n}').graph.clusters[0].id, 'in-progress')
+})
+test('A5: the first direction at the root wins, and the last in a composite, as in Mermaid', () => {
+  const g = P('direction LR\ndirection BT\nstate A {\ndirection LR\ndirection BT\nx --> y\n}').graph
+  assert.deepEqual([g.dir, g.clusters[0].dir], ['LR', 'BT'])
+})
+test('A5.errors: a literal \\n in the title of a composite falls back, as Mermaid breaks the line there', () => {
+  assert.deepEqual(P('state "a\\nb" as A {\nx --> y\n}'), { reason: 'newline' })
 })

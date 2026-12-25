@@ -742,7 +742,7 @@ test('A1: an id the lexer of Mermaid reads as itself still draws: styleX, endpoi
     'subgraph end.x\nB\nend',
     'subgraph end [t]\nB\nend',
     'subgraph call[t]\nB\nend',
-    'A-->B\nstyle styleX fill:#f00',
+    'styleX-->B\nstyle styleX fill:#f00',
     'A-->B\nclassDef default fill:#f00',
     'A-->B\nclick A call cb()',
     'ā --> B',
@@ -800,4 +800,99 @@ test('A5.errors: a backslash before a #…; code in a Markdown string or @{ labe
     bad.map((s) => [s, P(`flowchart TD\n${s}`)]),
     bad.map((s) => [s, { reason: 'markdown' }]),
   )
+})
+
+const LR = (body: string) => P(`flowchart LR\n${body}`)
+test('A5.errors: a style for an id nothing declares falls back, since Mermaid adds a node for it; declared later is fine', () => {
+  assert.deepEqual(LR('A-->B\nstyle C fill:#f00'), { reason: 'style' })
+  assert.deepEqual(LR('subgraph S [T]\nA\nend\nstyle T fill:#f00'), { reason: 'style' })
+  assert.equal(LR('style B fill:#f00\nA-->B').nodes.length, 2)
+  assert.equal(LR('subgraph S [T]\nA\nend\nstyle S fill:#f00').clusters.length, 1)
+})
+test('A5.errors: an x or o right before a link is its end mark, not an id', () => {
+  for (const s of ['x-->C', 'o---C', 'x==>C', 'o-.->C', 'x-- t -->C', '1x-->C', 'A & x-->C', '数x-->C']) {
+    assert.deepEqual(LR(s), { reason: 'syntax:2' }, s)
+  }
+
+  for (const s of ['x --> C', 'box-->C', 'x[1]-->C', 'x & y-->C', 'x~~~C']) {
+    assert.equal(LR(s).reason, undefined, s)
+  }
+})
+test('A5.errors: an unquoted label Mermaid lexes as something else falls back; quoted or after a space, it draws', () => {
+  for (const s of ['A[u@x.com]', 'A --> B(u@x)', 'A -->|u@x| B', 'A(-5)', 'A((-5))', 'subgraph S [/api]\nA\nend']) {
+    assert.deepEqual(LR(s), { reason: 'syntax:2' }, s)
+  }
+
+  for (const s of ['A["u@x.com"]', 'A[to u@x.com]', 'A[-5]', 'A( -5)', 'A(((-5)))', 'A([-5])', 'A -->|to u@x| B']) {
+    assert.equal(LR(s).reason, undefined, s)
+  }
+})
+test('A5.errors: a linkStyle for an edge not declared yet, or a class directive with more than one name, falls back', () => {
+  assert.deepEqual(LR('A-->B\nlinkStyle 1 stroke:#f00'), { reason: 'syntax:3' })
+  assert.deepEqual(LR('A-->B\nlinkStyle 0,1 stroke:#f00'), { reason: 'syntax:3' })
+  assert.deepEqual(LR('A-->B\nclass A hot warm'), { reason: 'syntax:3' })
+  assert.equal(LR('A-->B\nlinkStyle 0 stroke:#f00\nlinkStyle default stroke:#f00').edges.length, 1)
+})
+
+test('A5.errors: a styling statement in no form Mermaid takes falls back; each form it takes draws nothing', () => {
+  for (const s of [
+    'linkStyle 0, 1 stroke:red',
+    'linkStyle -1 stroke:red',
+    'linkStyle foo stroke:red',
+    'linkStyle 0,default stroke:red',
+    'linkStyle 0',
+    'linkStyle 0, stroke:red',
+    'style A',
+    'style A fill:rgb(1,2,3)',
+    'classDef hot',
+    'click A',
+    'click A foo bar',
+    'click A href',
+    'click A ""',
+    'style A fill:red,,stroke:blue',
+    'style A fill:default',
+    'classDef x font-family:"Roboto"',
+    'linkStyle 0 interpolate',
+    'style A fill:end-x',
+    'style A , fill:red',
+    'click A https://example.com/path?a=b',
+    'click A mailto:dev@example.com',
+    'click A [foo]',
+    'click A a-->B',
+    'click A end',
+    // One space after the id, or after href; none after a link, a callback or a curve.
+    'click A  "u"',
+    'click A href  "u"',
+    'click A "u" ',
+    'click A cb ;',
+    'linkStyle 0 interpolate basis ',
+  ]) {
+    assert.deepEqual(LR(`A --> B --> C\n${s}`), { reason: 'syntax:3' }, s)
+  }
+
+  for (const s of [
+    'linkStyle 0,1 stroke:red,color:blue',
+    'linkStyle default interpolate basis',
+    'linkStyle 0 interpolate basis stroke:red',
+    'style A fill:#f00, stroke-dasharray: 5 5',
+    'classDef hot,cold fill:#f00;',
+    'click A "u" "tip" _blank',
+    'click A href "u"',
+    'click A call cb(1) "tip"',
+    'click A cb "tip"',
+    'click A show-details "tip"',
+    'click A call showDetails (1) "tip"',
+    'click A call do-something("x")',
+    'style A stroke-dasharray:5\\,5,stroke-width:2px',
+    'linkStyle 0 interpolate step-after',
+    'linkStyle 0 stroke:#999,stroke-width:1px,stroke-dasharray:5,5',
+    'style A stroke-dasharray: 4, 2',
+    'style A font-family:Arial, sans-serif ',
+    'linkStyle default interpolate basis, stroke:red',
+    'click  A "u" "tip"  _blank',
+    'click   A href "u"',
+    'click A https://example.com/path',
+  ]) {
+    assert.equal(LR(`A --> B --> C\n${s}`).reason, undefined, s)
+  }
 })

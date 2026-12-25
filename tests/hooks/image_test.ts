@@ -965,3 +965,32 @@ test('when the end cannot wait for a dir being made, it sweeps with its mark and
   )
   assert.deepEqual([...s.dirs], [])
 })
+
+test('a request turned away by a full queue is drawn for again once the queue empties, though no render succeeded', async () => {
+  const s = createPictures()
+  const f = fake({ run: async () => ({ exitCode: 1, stdout: '', stderr: 'no' }) })
+  const ask = () => Array.from({ length: 10 }, (_, i) => pictureFor(f.$, s, fc(`Q${i}`), 'default-dark', 80, f.log))
+  const tries = () => argvOf(f, 'mmdc').length
+
+  ask()
+  await s.idle()
+  assert.equal(tries(), 8)
+  assert.equal(redraws(f), 1)
+
+  // The redraw asks for the rest, and turns nothing away, so it is the last.
+  ask()
+  await s.idle()
+  assert.equal(tries(), 10)
+  assert.equal(redraws(f), 1)
+})
+
+test('with no usable mmdc, a full queue asks for no redraw', async () => {
+  const s = createPictures()
+  const f = fake({ version: new Error('not found') })
+  for (let i = 0; i < 10; i++) {
+    pictureFor(f.$, s, fc(`N${i}`), 'default-dark', 80, f.log)
+  }
+
+  await s.idle()
+  assert.equal(redraws(f), 0)
+})

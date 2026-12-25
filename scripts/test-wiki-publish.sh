@@ -112,6 +112,8 @@ rejects heading-levels 'heading levels' edit wiki/Usage.md '## Overview' '### Ov
 rejects md-link 'link must omit .md' edit wiki/Usage.md '](Home)' '](Home.md)'
 rejects unknown-link 'link target does not exist' edit wiki/Usage.md '](Home)' '](Nowhere)'
 rejects nested 'nested pages are not allowed' sh -c 'mkdir wiki/sub && cp wiki/Usage.md wiki/sub/'
+rejects not-a-page 'wiki/notes.txt: only Markdown pages are allowed' sh -c 'echo x > wiki/notes.txt'
+rejects image-folder 'wiki/img/a.png: only Markdown pages are allowed' sh -c 'mkdir wiki/img && echo x > wiki/img/a.png'
 rejects usage-os 'wiki/Usage.md: does not cover Windows' edit wiki/Usage.md 'Works on Windows, ' 'Works on '
 rejects dev-commands 'does not show node scripts/e2e/run.ts' edit wiki/Development-and-Release.md 'node scripts/e2e/run.ts' 'node scripts/e2e/other.ts'
 rejects usage-source 'wiki/Usage.md: does not cover /copy' edit wiki/Usage.md '; `/copy` copies the source' ''

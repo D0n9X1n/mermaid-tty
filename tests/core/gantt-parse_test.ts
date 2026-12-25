@@ -54,7 +54,10 @@ test('A5.errors: unsupported statements and bad dates, durations, ids, reference
     ['A :a1, 2024-01-01, 1d\nB :a1, 2024-01-02, 1d', 'repeat:3'],
     ['A :a1, after zz, 1d', 'ref:2'],
     ['A :a, after b, 1d\nB :b, after a, 1d', 'cycle'],
-    ['A :2024-01-05, 2024-01-01', 'order:2'],
+    ['dateFormat YYYY-MM-DD\nA :2024-01-05, 2024-01-01', 'order:3'],
+    // With no dateFormat, Mermaid reads a start date but gives a task with an end date no length.
+    ['A :2024-01-01, 2024-01-05', 'date:2'],
+    ['A :a, 2024-01-01, 1d\nB :after a, 2024-01-05', 'date:3'],
     ['A :5d', 'start:2'],
     ['A :2024-01-01, 1M', 'syntax:2'],
     ['A :vert, 2024-01-02, 0d', 'syntax:2'],

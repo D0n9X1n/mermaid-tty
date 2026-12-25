@@ -31,32 +31,52 @@ export type Item = Msg | Note | Frame | Mark
 // Not in the plan: each message carries its autonumber, or null if numbers are off when it comes.
 export type Seq = { title: string | null; participants: Participant[]; boxes: Box[]; items: Item[] }
 
-// An id: letters, digits, _ and .
-const ID = String.raw`[\p{L}\p{N}_.]+`
+// The header, alone or with a comment: Mermaid reads anything else on its line as a statement.
+const HEADER = /^sequenceDiagram\s*(?:#[^;]*)?$/
+// An id's words: letters, digits, _ and .
+const PART = String.raw`[\p{L}\p{N}_.]+`
+// An id where a message or note names it: words joined by a - or a space each. Mermaid's lexer reads -x there, in any
+// case, as an arrow, so web-xray is no id.
+const ID = `${PART}(?:(?:-(?![xX])| )${PART})*`
+// An id where a statement declares or marks it. Before an alias it holds no space: Mermaid reads `API Gateway as G`
+// whole as an id.
+const SOLID_ID = `${PART}(?:-${PART})*`
+const DECLARED_ID = `${PART}(?:[ -]${PART})*`
 // A pattern that must match a whole trimmed line.
 const re = (s: string) => new RegExp(`^${s}$`, 'u')
-const DECLARE = re(String.raw`(create\s+)?(participant|actor)\s+(${ID})(?:\s+as\s+(.*))?`)
-const MARK = re(String.raw`(activate|deactivate|destroy)\s+(${ID})`)
+// words in any case, as Mermaid's lexer reads its keywords. The i flag would not do: with u, it also takes ſ for s and
+// K for k, which Mermaid doesn't.
+const any = (words: string) => words.replace(/[a-z]/gi, (c) => `[${c.toLowerCase()}${c.toUpperCase()}]`)
+const DECLARE = re(
+  String.raw`(${any('create')}\s+)?(${any('participant|actor')})\s+` +
+    String.raw`(?:(${SOLID_ID})\s+${any('as')}\s+(.*)|(${DECLARED_ID}))`,
+)
+const MARK = re(String.raw`(${any('activate|deactivate|destroy')})\s+(${DECLARED_ID})`)
+// An as in an id of several words, which starts an alias where Mermaid reads one at all.
+const HAS_AS = / as(?: |$)/i
+const END = /^end$/i
 // Groups: side, first id, what follows it, second id, what follows that, text.
-const NOTE = re(String.raw`Note\s+(left of|right of|over)\s+(${ID})((?:\s*,\s*(${ID}))?(\s*:(.*)))`)
-const FRAME = re(String.raw`(alt|opt|loop|par|critical|break)(?:\s+(.*))?`)
-const SECTION = re(String.raw`(else|and|option)(?:\s+(.*))?`)
+const NOTE = re(String.raw`${any('Note')}\s+(${any('left of|right of|over')})\s+(${ID})((?:\s*,\s*(${ID}))?(\s*:(.*)))`)
+const FRAME = re(String.raw`(${any('alt|opt|loop|par|critical|break')})(?:\s+(.*))?`)
+const SECTION = re(String.raw`(${any('else|and|option')})(?:\s+(.*))?`)
 // The frame each section keyword divides.
 const DIVIDES: Record<string, Frame['type']> = { else: 'alt', and: 'par', option: 'critical' }
-const RECT = re(String.raw`rect(?:\s+.*)?`)
-const BOX = re(String.raw`box(?:\s+(.*))?`)
-const AUTONUMBER = re(String.raw`autonumber(?:\s+(off)|\s+(\d+)(?:\s+(\d+))?)?`)
-const TITLE = re(String.raw`title\s+(.*)`)
+const RECT = re(String.raw`${any('rect')}(?:\s+.*)?`)
+const BOX = re(String.raw`${any('box')}(?:\s+(.*))?`)
+const AUTONUMBER = re(String.raw`${any('autonumber')}(?:\s+(${any('off')})|\s+(\d+)(?:\s+(\d+))?)?`)
+const TITLE = re(String.raw`${any('title')}:?\s+(.*)`)
 // accTitle: and accDescr: lines, and accDescr { … } blocks, are parsed and not drawn.
-const ACC = re(String.raw`(?:accTitle|accDescr)\s*:.*`)
-const ACC_BLOCK = re(String.raw`accDescr\s*\{(.*)`)
+const ACC = re(String.raw`(?:${any('accTitle|accDescr')})\s*:.*`)
+const ACC_BLOCK = re(String.raw`${any('accDescr')}\s*\{(.*)`)
 // Where a message or note names a participant, Mermaid 12.2.0's lexer reads these words as keywords, in any case and
 // before any character but a-z, 0-9 and _ (jison's word boundary), and fails on an id made of one. After participant,
 // actor, create, activate, deactivate or destroy it reads any id.
 const KEYWORDS =
   `participant actor note over end loop alt else opt par and rect critical break option activate deactivate autonumber
   box create destroy par_over off sequenceDiagram`.split(/\s+/)
-const KEYWORD = new RegExp(`^(?:${KEYWORDS.join('|')})(?![A-Za-z0-9_])`, 'i')
+const KEYWORD = new RegExp(`^(?:${KEYWORDS.join('|')}|(?:left|right) of)(?![A-Za-z0-9_])`, 'i')
+// And these before a space and another word, as the first word of an id.
+const LINKS = /^(?:title|links?|properties|details) /i
 // Words Mermaid reads as keywords only before what follows here: title x, title: x, accTitle: x, accDescr: x or {.
 // Before an arrow, a bare colon or a comma they are ids, as link, links, properties and details always are there.
 const SOFT: ReadonlyMap<string, RegExp> = new Map([
@@ -68,8 +88,11 @@ const SOFT: ReadonlyMap<string, RegExp> = new Map([
   ['properties', /$^/],
   ['details', /$^/],
 ])
-// Mermaid's lexer reads an id such as 42 or 1.5 as a number when a space follows it, and fails: such an id fails id.
-const NUMBER = /^(?:[0-9]+(?:\.[0-9]{1,2})?|\.[0-9]{1,2})$/
+// Mermaid's lexer reads an id such as 42 or 1.5 as a number when a space follows it, and fails: such an id, or one
+// whose first word is such a number, fails id.
+const NUMBER = /^(?:[0-9]+(?:\.[0-9]{1,2})?|\.[0-9]{1,2})(?= |$)/
+// Mermaid draws $$…$$ as math in a message, note, condition or alias; a title or box label shows it as written.
+const MATH = /\$\$.*\$\$/
 // The 148 CSS named colors (CSS Color 4), matched in any case.
 const NAMED = new Set(
   `aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue blueviolet brown burlywood cadetblue chartreuse
@@ -146,6 +169,10 @@ function text(s: string, mode: Mode, br: Br): string {
   const f = drawable(t, mode, br)
   if (f) {
     stop(f.reason)
+  }
+
+  if (mode === 'plain' && MATH.test(t)) {
+    stop('math')
   }
 
   for (const line of labelLines(t)) {
@@ -247,6 +274,10 @@ export function parseSequence(src: Source): Seq | Fail {
 }
 
 function walk(src: Source): Seq {
+  if (!HEADER.test(src.header)) {
+    stop('header')
+  }
+
   const seq: Seq = { title: src.title, participants: [], boxes: [], items: [] }
   // A frontmatter title is drawn, so it is checked like any label.
   if (src.title !== null) {
@@ -269,11 +300,12 @@ function walk(src: Source): Seq {
   // Naming a participant declares it if it is new; naming a destroyed one fails. A message or note naming it passes
   // what follows the id in the statement: a keyword there, or a number before a space, fails as Mermaid's lexer does.
   const mention = (id: string, after?: string) => {
-    if (after !== undefined && (KEYWORD.test(id) || SOFT.get(id.toLowerCase())?.test(after))) {
+    if (after !== undefined && (KEYWORD.test(id) || LINKS.test(id) || SOFT.get(id.toLowerCase())?.test(after))) {
       stop('keyword')
     }
 
-    if (after !== undefined && NUMBER.test(id) && after.startsWith(' ')) {
+    const number = NUMBER.exec(id)?.[0]
+    if (after !== undefined && number !== undefined && (id + after)[number.length] === ' ') {
       stop('id')
     }
 
@@ -307,7 +339,7 @@ function walk(src: Source): Seq {
     const bad: () => never = () => stop(hash ? 'hash' : `syntax:${n}`)
     let m: RegExpExecArray | null
     // An open box holds only participant and actor lines, up to its end.
-    if (box && t === 'end') {
+    if (box && END.test(t)) {
       contiguous(seq, box)
       box = null
     } else if ((m = DECLARE.exec(t)) && !(box && m[1])) {
@@ -315,7 +347,11 @@ function walk(src: Source): Seq {
         stop('hash')
       }
 
-      const id = m[3]!
+      const id = m[3] ?? m[5]!
+      if (m[5] !== undefined && HAS_AS.test(id)) {
+        bad()
+      }
+
       const known = seq.participants.some((p) => p.id === id)
       mention(id)
       // Not in the plan: as in Mermaid, only a new participant can be created.
@@ -325,7 +361,7 @@ function walk(src: Source): Seq {
       // Not in the plan: as in Mermaid, declaring a known participant again changes it only with an as alias.
       const p = seq.participants.find((q) => q.id === id)!
       if (!known || m[4] !== undefined) {
-        p.kind = m[2] as Participant['kind']
+        p.kind = m[2]!.toLowerCase() as Participant['kind']
         p.label = m[4] === undefined ? id : text(unwrap(m[4]), 'plain', 'none')
       }
 
@@ -351,8 +387,12 @@ function walk(src: Source): Seq {
         stop('hash')
       }
 
-      const kind = m[1] as Mark['kind']
+      const kind = m[1]!.toLowerCase() as Mark['kind']
       const id = m[2]!
+      if (HAS_AS.test(id)) {
+        bad()
+      }
+
       // As in Mermaid 12.2.0, a mark does not declare its id, so it does not set column order. Mermaid fails on one
       // nothing else declares; one that a message could not name, a keyword or number, falls back here.
       if (!seq.participants.some((p) => p.id === id) && (KEYWORD.test(id) || SOFT.has(id.toLowerCase()))) {
@@ -382,8 +422,9 @@ function walk(src: Source): Seq {
 
       add({ kind, id })
     } else if ((m = NOTE.exec(t))) {
+      const side = m[1]!.toLowerCase() as Note['side']
       // Not in the plan: as in Mermaid's grammar, only over takes two participants.
-      if (m[4] && m[1] !== 'over') {
+      if (m[4] && side !== 'over') {
         bad()
       }
 
@@ -394,14 +435,14 @@ function walk(src: Source): Seq {
         mention(m[4], m[5]!)
       }
 
-      add({ kind: 'note', side: m[1] as Note['side'], ids, text: body })
+      add({ kind: 'note', side, ids, text: body })
     } else if ((m = FRAME.exec(t))) {
-      open(m[1] as Frame['type'], optText(m[2], 'plain'))
+      open(m[1]!.toLowerCase() as Frame['type'], optText(m[2], 'plain'))
     } else if (RECT.test(t)) {
       open('rect', null)
     } else if ((m = SECTION.exec(t))) {
       const f = frames.at(-1)
-      if (!f || f.type !== DIVIDES[m[1]!]) {
+      if (!f || f.type !== DIVIDES[m[1]!.toLowerCase()]) {
         bad()
       }
 
@@ -414,7 +455,7 @@ function walk(src: Source): Seq {
 
       box = { label: optText(boxLabel(m[1] ?? ''), 'sanitized'), ids: [] }
       seq.boxes.push(box)
-    } else if (t === 'end') {
+    } else if (END.test(t)) {
       if (!frames.pop()) {
         bad()
       }
@@ -518,7 +559,7 @@ function message(t: string): [Msg, string] | null {
   }
 
   const rest = t.slice(from[0].length)
-  const arrow = ARROWS.find(([a]) => rest.startsWith(a))
+  const arrow = ARROWS.find(([a]) => rest.toLowerCase().startsWith(a))
   if (!arrow) {
     return null
   }

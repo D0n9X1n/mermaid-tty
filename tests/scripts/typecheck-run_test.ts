@@ -80,3 +80,14 @@ test('typecheck (no check ID): run gives npx a temp cwd holding tsconfigFor(root
     assert.equal(existsSync(options.cwd), false)
   }
 })
+
+test('typecheck (no check ID): with --hooks, missing engine types fail the run instead of leaving hooks out', (t) => {
+  const missing = fakeSpawn({ status: 0 })
+  const present = fakeSpawn({ status: 0 })
+
+  assert.equal(run(fakeRoot(t), missing.spawn, true), 1)
+  assert.equal(run(fakeRoot(t, true), present.spawn, true), 0)
+
+  assert.equal(missing.calls.length, 0)
+  assert.match(JSON.stringify(present.calls[0]?.tsconfig), /hooks\/\*\*\/\*\.tsx/)
+})

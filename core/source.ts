@@ -31,6 +31,40 @@ const cleanup = (t: string): string =>
     .replace(/\r\n?/g, '\n')
     .replace(/<(\w+)([^>]*)>/g, (_, tag: string, attrs: string) => `<${tag}${attrs.replace(/="([^"]*)"/g, "='$1'")}>`)
 
+// Mermaid's cleanupComments drops a %% line only when a character follows the %%, so a line that is only %% reaches the
+// type's own lexer. These read it: flowchart as a node, a class body as a member, ER and a class namespace as an error.
+// gantt, journey and timeline skip it, but not before their header. Every other type skips it anywhere.
+const BARE_READ = /^\s*(?:flowchart|graph|erDiagram)/
+const BARE_FIRST = /^\s*(?:gantt|journey|timeline)/
+
+type Line = { n: number; text: string }
+
+// Whether the type of header head reads one of the %% lines at the line numbers in bare, in order, the other lines
+// being lines.
+function readsBare(bare: readonly number[], head: Line, lines: readonly Line[]): boolean {
+  if (bare.length === 0 || !/^\s*classDiagram/.test(head.text)) {
+    return bare.length > 0 && (BARE_READ.test(head.text) || (bare[0]! < head.n && BARE_FIRST.test(head.text)))
+  }
+
+  let depth = 0
+  let next = 0
+  for (const { n, text } of lines) {
+    for (; next < bare.length && bare[next]! < n; next++) {
+      if (depth > 0) {
+        return true
+      }
+    }
+
+    if (/^\s*(?:class|namespace)\s.*\{\s*$/.test(text)) {
+      depth++
+    } else if (/^\s*\}/.test(text)) {
+      depth = Math.max(0, depth - 1)
+    }
+  }
+
+  return false
+}
+
 export function readSource(text: string): Source | Fail {
   const src = scanSource(text)
   if (isFail(src)) {
@@ -96,6 +130,8 @@ export function scanSource(text: string): Source | Fail {
   // Each init directive's settings, in order, and whether a %%{wrap}%% was seen.
   const inits: Record<string, Scalar>[] = []
   let wrap = false
+  // The number of each line that is only %%.
+  const bare: number[] = []
   for (let i = start; i < all.length; i++) {
     const line = all[i]!
     const t = line.trimStart()
@@ -118,6 +154,10 @@ export function scanSource(text: string): Source | Fail {
     }
 
     if (t === '' || t.startsWith('%%')) {
+      if (t === '%%') {
+        bare.push(i + 1)
+      }
+
       continue
     }
 
@@ -141,6 +181,10 @@ export function scanSource(text: string): Source | Fail {
   const [head, ...lines] = kept
   if (!head || lines.length === 0) {
     return fail('empty')
+  }
+
+  if (readsBare(bare, head, lines)) {
+    return fail('directive')
   }
 
   if (oddWhitespace([all[head.n - 1]!.trimStart(), ...all.slice(head.n)])) {

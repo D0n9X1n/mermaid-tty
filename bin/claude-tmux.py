@@ -25,6 +25,7 @@ import signal
 import subprocess
 import sys
 import termios
+import time
 import tty
 
 ESC = b"\x1b"
@@ -38,6 +39,14 @@ IMAGE_TERMINALS = re.compile(r"^(?:kitty|ghostty)\b|\bsonicterm\b", re.IGNORECAS
 QUERY_TIMEOUT_S = 2
 # How long to keep reading the pty after Claude Code exits, for output a process it started still writes.
 DRAIN_TIMEOUT_S = 0.2
+# The most time that reading goes on for, when such a process never falls quiet.
+DRAIN_LIMIT_S = 2
+# How long the pty must be quiet, once Claude Code has stopped, for all it wrote before the stop to have been read.
+STOP_QUIET_S = 0.05
+# Input waiting for Claude Code to read it. Past this, the terminal is not read until some has gone.
+MAX_QUEUED_BYTES = 1 << 20
+# The signals passed on to Claude Code. The terminal is raw, so these come only from kill.
+FORWARDED = (signal.SIGTERM, signal.SIGHUP, signal.SIGINT)
 
 
 def passthrough(command):
@@ -237,41 +246,102 @@ def copy_window_size(source, target):
     fcntl.ioctl(target, termios.TIOCSWINSZ, size)
 
 
-class Session:
-    """Claude Code in a pty under this terminal: relays input, filtered output, size, signals and job control."""
+def hold(argv, says, hears):
+    """Run Claude Code as the foreground job of this process's session, and end as it ended; never returns.
 
-    def __init__(self, argv, stdin=None, stdout=None):
-        self.stdin = sys.stdin.fileno() if stdin is None else stdin
-        self.stdout = sys.stdout.fileno() if stdout is None else stdout
-        self.pid, self.master = pty.fork()
-        if self.pid == 0:
+    Claude Code suspends itself with SIGTSTP, which the kernel discards for a process whose group has no parent in its
+    own session, as a pty's first process has none. So the pty's first process is this one, standing where a shell
+    would. When Claude Code stops or ends, it says so on `says` and waits on `hears`, whose end means the launcher is
+    gone. After a stop it then continues Claude Code, or, with the launcher gone, hangs it up, as a shell that exits
+    does its stopped jobs. It outlives Claude Code until the launcher has read the last output, since a pty may drop
+    what is unread as its first process ends."""
+    try:
+        # Held back until each process is ready for them, so none is lost or taken by the wrong one.
+        inherited = signal.pthread_sigmask(signal.SIG_BLOCK, {*FORWARDED, signal.SIGTTOU})
+        claude = os.fork()
+        if claude == 0:
+            os.setpgid(0, 0)
+            # Allowed from a background group only while SIGTTOU is blocked.
+            os.tcsetpgrp(0, os.getpid())
+            for number in FORWARDED:
+                signal.signal(number, signal.SIG_DFL)
+
+            signal.pthread_sigmask(signal.SIG_SETMASK, inherited)
             try:
                 os.execvp(argv[0], argv)
             except OSError as error:
                 os.write(2, f"claude-tmux: cannot run {argv[0]}: {error.strerror}\r\n".encode())
                 os._exit(127)
 
+        for number in FORWARDED:
+            signal.signal(number, lambda number, _: send(claude, number))
+
+        signal.pthread_sigmask(signal.SIG_SETMASK, inherited)
+        while True:
+            _, status = os.waitpid(claude, os.WUNTRACED)
+            if not os.WIFSTOPPED(status):
+                break
+
+            os.write(says, b"s")
+            if not os.read(hears, 1):
+                send(-claude, signal.SIGHUP)
+
+            send(-claude, signal.SIGCONT)
+
+        os.write(says, b"e")
+        os.read(hears, 1)
+        end_by_signal(status)
+        os._exit(os.waitstatus_to_exitcode(status))
+    finally:
+        os._exit(1)
+
+
+def send(pid, number):
+    """Signal a process, or the group -pid, that may already have ended: macOS refuses one that has but is not yet waited
+    for."""
+    try:
+        os.kill(pid, number)
+    except (ProcessLookupError, PermissionError):
+        pass
+
+
+class Session:
+    """Claude Code in a pty under this terminal: relays input, filtered output, size, signals and job control."""
+
+    def __init__(self, argv, stdin=None, stdout=None):
+        self.stdin = sys.stdin.fileno() if stdin is None else stdin
+        self.stdout = sys.stdout.fileno() if stdout is None else stdout
+        # Started with SIGCHLD ignored, neither this process nor hold could wait for the one it started.
+        signal.signal(signal.SIGCHLD, signal.SIG_DFL)
+        # The pipes to hold: it says Claude Code stopped or ended, and this launcher tells it to go on.
+        self.hears, holder_says = os.pipe()
+        holder_hears, self.says = os.pipe()
+        self.pid, self.master = pty.fork()
+        if self.pid == 0:
+            os.close(self.hears)
+            os.close(self.says)
+            hold(argv, holder_says, holder_hears)
+
+        os.close(holder_says)
+        os.close(holder_hears)
+
+        # A blocking write would wait for Claude Code to read while it waits for its output to be read.
+        os.set_blocking(self.master, False)
         self.status = None
+        # Input read from the terminal and not yet taken by the pty.
+        self.queued = b""
         self.output = PassthroughFilter()
         self.saved = None
-        # Signals wake the relay through this pipe, since select is retried, not interrupted, after a handler runs.
-        self.wake_read, wake_write = os.pipe()
-        os.set_blocking(wake_write, False)
-        signal.set_wakeup_fd(wake_write)
-        signal.signal(signal.SIGCHLD, lambda *_: None)
         signal.signal(signal.SIGWINCH, lambda *_: self.resize())
-        # The terminal is raw, so these come only from kill; Claude Code decides what they mean.
-        for forwarded in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+        # Claude Code decides what they mean.
+        for forwarded in FORWARDED:
             signal.signal(forwarded, lambda number, _: self.forward(number))
 
     def resize(self):
         copy_window_size(self.stdin, self.master)
 
     def forward(self, number):
-        try:
-            os.kill(self.pid, number)
-        except ProcessLookupError:
-            pass
+        send(self.pid, number)
 
     def run(self):
         """Relay until Claude Code exits and its output is drained; return its wait status."""
@@ -284,59 +354,89 @@ class Session:
         finally:
             termios.tcsetattr(self.stdin, termios.TCSAFLUSH, self.saved)
 
-        while self.status is None:
-            self.reap(block=True)
+        if self.status is None:
+            self.reap()
 
         return self.status
 
     def relay(self):
-        watched = [self.master, self.wake_read, self.stdin]
+        has_input = True
         while True:
-            timeout = DRAIN_TIMEOUT_S if self.status is not None else None
-            ready, _, _ = select.select(watched, [], [], timeout)
-            if not ready:
-                return
+            watched = [self.master, self.hears]
+            if has_input and len(self.queued) < MAX_QUEUED_BYTES:
+                watched.append(self.stdin)
 
-            if self.wake_read in ready:
-                os.read(self.wake_read, 512)
-                self.reap(block=False)
+            ready, writable, _ = select.select(watched, [self.master] if self.queued else [], [])
+            if self.hears in ready:
+                if os.read(self.hears, 1) != b"s":
+                    self.drain(DRAIN_TIMEOUT_S)
+                    return
+
+                self.suspend()
+                # What was ready may not be now: a suspend hands the terminal back and drops input not yet read.
+                continue
 
             if self.stdin in ready:
                 data = os.read(self.stdin, 65536)
-                if data:
-                    write_all(self.master, data)
-                else:
+                self.queued += data
+                if not data:
                     # The terminal went away: hang up on Claude Code as the terminal would, then drain its output.
-                    watched.remove(self.stdin)
+                    has_input = False
                     self.forward(signal.SIGHUP)
 
-            if self.master in ready:
-                try:
-                    data = os.read(self.master, 65536)
-                except OSError:
-                    return
+            if writable:
+                self.write_input()
 
-                if not data:
-                    return
+            if self.master in ready and not self.read_output():
+                return
 
-                write_all(self.stdout, self.output.feed(data))
-
-    def reap(self, block):
-        """Record Claude Code's exit, or follow it into a stop: hand the terminal back, stop this launcher too, and on
-        `fg` take the terminal again and continue it."""
+    def write_input(self):
+        """Give the pty as much of the queued input as it takes now."""
         try:
-            pid, status = os.waitpid(self.pid, (0 if block else os.WNOHANG) | os.WUNTRACED)
-        except ChildProcessError:
-            return
+            self.queued = self.queued[os.write(self.master, self.queued) :]
+        except BlockingIOError:
+            pass
+        except OSError:
+            # Claude Code is gone; reading its output tells the rest.
+            self.queued = b""
 
-        if pid == 0:
-            return
+    def read_output(self):
+        """Pass on one read of Claude Code's output; False once there is no more to come."""
+        try:
+            data = os.read(self.master, 65536)
+        except BlockingIOError:
+            return True
+        except OSError:
+            return False
 
-        if not os.WIFSTOPPED(status):
-            self.status = status
-            return
+        write_all(self.stdout, self.output.feed(data))
+        return bool(data)
 
-        # A kitty command half read stays held, so the rest that comes after fg still ends it and it is wrapped.
+    def drain(self, quiet):
+        """Pass on output until none has come for `quiet` seconds, or for DRAIN_LIMIT_S in all."""
+        deadline = time.monotonic() + DRAIN_LIMIT_S
+        while time.monotonic() < deadline and select.select([self.master], [], [], quiet)[0]:
+            if not self.read_output():
+                return
+
+    def go_on(self):
+        """Tell hold to go on, if it is still there."""
+        try:
+            os.write(self.says, b"g")
+        except BrokenPipeError:
+            pass
+
+    def reap(self):
+        """Let hold end, and record how Claude Code ended."""
+        self.go_on()
+        _, self.status = os.waitpid(self.pid, 0)
+
+    def suspend(self):
+        """Follow Claude Code into a stop: hand the terminal back, stop this launcher too, and on `fg` take the terminal
+        again and continue it."""
+        # What Claude Code wrote before it stopped restores the terminal, so it comes before the shell does. A kitty
+        # command half read stays held, so the rest that comes after fg still ends it and it is wrapped.
+        self.drain(STOP_QUIET_S)
         if self.saved is not None:
             termios.tcsetattr(self.stdin, termios.TCSAFLUSH, self.saved)
 
@@ -345,19 +445,25 @@ class Session:
             tty.setraw(self.stdin)
             self.resize()
 
-        os.kill(self.pid, signal.SIGCONT)
+        self.go_on()
 
 
-def exit_like(status):
-    """End this process as Claude Code ended: the same exit code, or the same signal."""
+def end_by_signal(status):
+    """End this process by the signal that ended Claude Code, if one did."""
     if os.WIFSIGNALED(status):
         number = os.WTERMSIG(status)
         # SIGKILL and SIGSTOP cannot be caught, so their handler cannot be reset; they act on this process as they are.
         if number not in (signal.SIGKILL, signal.SIGSTOP):
             signal.signal(number, signal.SIG_DFL)
+            # One this process was started with blocked would wait for good, and an exit code take its place.
+            signal.pthread_sigmask(signal.SIG_UNBLOCK, {number})
 
         os.kill(os.getpid(), number)
 
+
+def exit_like(status):
+    """End this process as Claude Code ended: the same exit code, or the same signal."""
+    end_by_signal(status)
     sys.exit(os.waitstatus_to_exitcode(status))
 
 

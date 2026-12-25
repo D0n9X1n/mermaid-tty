@@ -99,7 +99,7 @@ function walk(src: Source): Gantt {
   }
 
   let title = src.title
-  let dateFormat = 'YYYY-MM-DD'
+  let dateFormat: string | null = null
   let axisFormat: string | null = null
   let descr = 0
   const sections: string[] = []
@@ -148,7 +148,7 @@ function walk(src: Source): Gantt {
     stop(`syntax:${descr}`)
   }
   // Mermaid reads every task under the last dateFormat, wherever it stands, and draws under the last axisFormat.
-  const fmt = parseDateFormat(dateFormat)
+  const fmt = parseDateFormat(dateFormat ?? 'YYYY-MM-DD')
   if (isFail(fmt)) {
     stop(fmt.reason)
   }
@@ -159,7 +159,14 @@ function walk(src: Source): Gantt {
     stop(axis.reason)
   }
 
-  const time = resolve(classify(rows, fmt))
+  const specs = classify(rows, fmt)
+  // With no dateFormat statement, Mermaid still reads a start date, but no end date: such a task has no length there.
+  const undated = dateFormat === null ? specs.find((s) => 'at' in s.end) : undefined
+  if (undated) {
+    stop(`date:${undated.line}`)
+  }
+
+  const time = resolve(specs)
   return {
     title,
     dated,

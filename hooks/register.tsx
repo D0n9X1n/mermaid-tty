@@ -576,8 +576,8 @@ export const register: Register = (on, options) => {
     return next(e)
   })
 
-  // Nothing of a picture stays on disk once a terminal session closes: its renders' temp dirs go, in flight or left
-  // behind, within the end's short bound.
+  // Nothing of a picture stays on disk once a terminal session's process closes: its renders' temp dirs go, in flight
+  // or left behind, within the end's short bound.
   on('session.end', async ($, e, next) => {
     // An ending session's /btw is over, /clear's included, which goes on under a new session id with no session.start:
     // each one under way is overtaken, so it neither marks, forks nor shows a pane in the next conversation, and its
@@ -586,9 +586,13 @@ export const register: Register = (on, options) => {
     // pictures.
     asked++
     cues.answering = 0
-    const pictures = inTerminal
-      ? sweepPictures($, Math.max(100, Math.min(1000, next.budget?.remainingMs ?? 1000)), true)
-      : Promise.resolve()
+    // A /clear, or a resume in the session, ends the conversation and not the process, and no session.start follows:
+    // the picture store goes on, and a render still running removes its own temp dir.
+    const goesOn = e.reason === 'clear' || e.reason === 'resume'
+    const pictures =
+      inTerminal && !goesOn
+        ? sweepPictures($, Math.max(100, Math.min(1000, next.budget?.remainingMs ?? 1000)), true)
+        : Promise.resolve()
     await Promise.all([syncCue($, cues, 'sweep'), pictures])
     return next(e)
   })

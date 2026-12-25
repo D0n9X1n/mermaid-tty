@@ -100,13 +100,13 @@ Set it where Claude Code's status line command inherits it too, such as the `env
 | `note` | `subtle` | `#5E81AC` | `#FFB86C` | `#FE8019` | `#2AA198` |
 | `title` | `text` | `#D08770` | `#FF5555` | `#EBDBB2` | `#6C71C4` |
 | `value` | `success` | `#81A1C1` | `#6272A4` | `#458588` | `#859900` |
-| text on a filled pill | `inverseText` | `#2E3440` | `#282A36` | `#282828` | `#FDF6E3` |
+| text on a filled pill | `inverseText` | `#2E3440` | `#282A36` | `#282828` | `#002B36` |
 | background | none | `#2E3440` | `#282A36` | `#282828` | `#002B36` |
 | surface (pictures only) | none | `#3B4252` | `#44475A` | `#3C3836` | `#073642` |
 
 In every palette but `mono`, node and decision pills are filled: a pill's label and fill cells take the role's color as their background, and the "text on a filled pill" color as their text. Its end caps keep the role's color. `mono` fills nothing.
 
-A text drawing doesn't paint a palette's background. It sits on your terminal's own background, and only pills are filled. A picture does paint it (see Pictures below). `scripts/check-palettes.ts` also checks that each surface sits close to its background but visibly apart from it, between 0.03 and 0.2 in OKLab. The background row is the color each curated palette is checked against: `scripts/check-palettes.ts` asserts that every role has a contrast ratio of at least 3:1 against it, and that every pair of roles, and every pair of series colors, is at least 0.08 apart in OKLab. So a curated palette reads best on a terminal background close to its own. `default` and `mono` are exempt from the check.
+A text drawing doesn't paint a palette's background. It sits on your terminal's own background, and only pills are filled. A picture does paint it (see Pictures below). `scripts/check-palettes.ts` also checks that each surface sits close to its background but visibly apart from it, between 0.03 and 0.2 in OKLab, and that the text on a filled pill has a contrast of at least 3:1 on the node and decision colors. The background row is the color each curated palette is checked against: `scripts/check-palettes.ts` asserts that every role has a contrast ratio of at least 3:1 against it, and that every pair of roles, and every pair of series colors, is at least 0.08 apart in OKLab. So a curated palette reads best on a terminal background close to its own. `default` and `mono` are exempt from the check.
 
 Series-colored items, such as lanes, branches, sections and chart series, take the series colors `s1` to `s8`, cycling through them in source order:
 

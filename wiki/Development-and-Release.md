@@ -23,7 +23,7 @@ The repository root is the plugin root: the marketplace entry in `.claude-plugin
 | `wiki/` | This wiki: the only documentation. There is no `docs/` folder, and `check-docs` fails if one appears. |
 | `.github/workflows/` | CI, the wiki publisher and the release workflow. |
 
-There is no build step and no runtime dependency. The root `package.json` has no dependencies, and Claude Code and Node 24 or later run the TypeScript as it is. Only the docs tooling (`scripts/docs/`) and the end-to-end harness (`scripts/e2e/`) install packages, each from its own lockfile.
+There is no build step and no runtime dependency. The root `package.json` has no dependencies, and Claude Code and Node 24 or later run the TypeScript as it is. Only the docs tooling (`scripts/docs/`), the end-to-end harness (`scripts/e2e/`) and the code style tools (`scripts/style/`) install packages, each from its own lockfile.
 
 `scripts/check-portable.ts` keeps `core/` and `hooks/` runnable in the engine's module sandbox, which has no Node and no DOM. Imports must be relative `.ts` or `.tsx` paths, apart from type-only `claude-code` imports. The scanner rejects `process`, `Buffer`, `document`, `window`, `globalThis`, `Reflect`, `require`, `eval`, `Function`, `constructor`, dynamic `import()` and Unicode escapes outside literals/comments. The check also fails if `package.json` has a `dependencies` key.
 
@@ -52,14 +52,14 @@ node scripts/check-ci-coverage.ts
 - The harness's `stored` scenario recognizes both `/copy` picker headers, `Select content to copy` and `Copy response`. It reads the selection only after the last header, waits for each selection change, and allows at most 10 moves to reach `flowchart LR`. A missing or stalled selection fails the check and dismisses the picker with Escape instead of guessing with Enter. The transcript must hold the reply byte for byte; the clipboard must hold the exact fence body, with at most one trailing newline.
 - `node scripts/render-gallery.ts` renders every non-reject fixture of every diagram type (each `fixtures/` folder except `corpus`) at 60 and 80 columns under `nord`, plus a CJK sheet per type and a six-theme sheet, as SVG for visual review.
 - The `btw-fresh` and `btw-resumed` scenarios wait for the plugin's registered command before sending a side question. A restored transcript alone does not prove that the new session's hooks are ready.
-- `node scripts/check-ci-coverage.ts` fails if an acceptance check has no CI step.
+- `node scripts/check-ci-coverage.ts` fails if an acceptance check in `ci/coverage.json` has no CI step that always runs. A step or job whose failure is ignored, or that has a condition on anything but the OS, does not count.
 
 For a faster loop:
 
 | Command | What it does |
 |---|---|
 | `node --test` | All automatically discovered Node tests, including `scripts/tests/*_test.ts`; no install needed. Docs specs use a separate command. |
-| `node scripts/typecheck.ts` | Checks `core/` with pinned TypeScript; includes hooks when the generated Claude Code types are present. Uses the npx cache, not a build step. |
+| `node scripts/typecheck.ts` | Checks `core/` with pinned TypeScript; includes hooks when the generated Claude Code types are present. Claude Code writes them when it loads the plugin from the folder; with `--hooks`, missing types fail the check. Uses the npx cache, not a build step. |
 | `node --test 'scripts/tests/*.docs-spec.ts'` | Docs-tooling tests, after installing `scripts/docs` dependencies. |
 | `node scripts/check.ts <ID>` | One acceptance check's steps, such as `A4` or `A8.portability`. |
 | `node scripts/explain.ts FILE COLS` | How the fit ladder draws `FILE`'s diagram at `COLS` columns: the step it took and the rows, or the reason it falls back. |
@@ -107,9 +107,9 @@ Reviewed, not enforced: comments say why (the Mermaid behavior mirrored, the ter
 `.github/workflows/ci.yml` runs on every push and pull request. The `check` and `e2e` jobs use `ubuntu-latest`, `macos-latest` and `windows-latest`, with Node 24 and Claude Code 2.1.326 installed from npm.
 
 - **check**, on all three OSes: the code style gate (`node scripts/style/run.ts`), bare `node --test`, typecheck, docs-tooling tests, wiki-publisher tests, the local-marketplace install test, `scripts/check.sh` and docs checks. The install test adds the local marketplace and installs `mermaid-tty@mermaid-tty` into a fresh config, then verifies its version. On Linux, it also runs the release-notes tests (Python, against real Git histories and a fake `gh`).
-- **e2e**, on all three OSes: the real-Claude-Code harness with `--scenario all`, covering source view, stored text, themes including `mono`, and 256-color output. Windows uses ConPTY; macOS and Linux use tmux.
+- **e2e**, on all three OSes: the real-Claude-Code harness with `--scenario all`, covering source view, stored text, themes including `mono`, and 256-color output. Windows uses ConPTY; macOS and Linux use tmux. It then type-checks the hooks, against the types Claude Code wrote during those runs.
 - **gallery**, on Ubuntu only: renders the SVG gallery and uploads it as a build artifact for visual review.
-- **claude-code-versions**, every four hours: runs the A9 end-to-end harness against each newly published Claude Code version, so a release that breaks the plugin shows up within hours. Each leg uploads its result as an artifact, and those artifacts are the record of which versions were tested: the job writes nothing back to the repo.
+- **claude-code-versions**, every four hours: runs the A9 end-to-end harness against each newly published Claude Code version, so a release that breaks the plugin shows up within hours. Each leg, one version on one OS, uploads its result as an artifact, and those artifacts are the record of what was tested: the job writes nothing back to the repo. A leg that never got a runner leaves no artifact, so a later run tests it again, after any new version, for the last 20 versions. To retry a version, run the workflow with its number, `X.Y.Z`; anything else fails.
 
 Every step that runs a `.sh` script uses `shell: bash`, which is Git Bash on Windows, and every script runs under `set -euo pipefail`. So any failing command fails the job, the native Windows `claude plugin validate .` and `claude plugin test .` included. Actions are pinned by commit SHA.
 
@@ -120,7 +120,7 @@ Every step that runs a `.sh` script uses `shell: bash`, which is Git Bash on Win
 `scripts/release-notes.py` writes a release's notes from the issues and pull requests it ships, so the repo keeps no changelog. Its provenance code, `scripts/release-issues.py` and its tests, comes from SonicTerm by way of copilot-relay (MIT, `scripts/LICENSE-SonicTerm`).
 
 - **Range:** from the previous `v*` tag, found with `git describe --match 'v*'` on the tag's parent, to the tag. It needs full history: a shallow clone fails.
-- **Resolved issues:** an issue counts when a commit in range or a merged PR whose merge commit is in range closed it, by `Fixes #N` in a commit or by the PR's closing references. An issue closed by hand during the range is listed apart as unverified.
+- **Resolved issues:** an issue counts when a commit in range or a merged PR whose merge commit is in range closed it, by `Fixes #N` or `Fixes: #N` in a commit or by the PR's closing references. An issue closed during the range by hand, or by a GitHub project, is listed apart as unverified.
 - **Pull requests:** each merged PR whose merge commit is in range, except release PRs titled `mermaid-tty v<version>`.
 - **Reverts:** a canonical `This reverts commit <sha>` cancels its target; reverting the revert restores it. A PR with a reverted commit is left out, with the issues it closed.
 - **Failures:** any Git or GitHub error, a tag that doesn't match `plugin.json`, or a missing predecessor prints nothing and exits 1, so the release stops rather than publishing partial notes.
@@ -133,9 +133,9 @@ The README diagrams are SVGs that `scripts/render-svg.ts` renders from `core/`, 
 node scripts/render-svg.ts --readme
 ```
 
-`scripts/lib/images.ts` is the manifest: each image's Mermaid source, width and theme. It lists a before-and-after pair, a sequence diagram, a CJK diagram, and one image per theme. In each SVG, every glyph is its own `<text>` at `x = column × cell width`, so CJK alignment doesn't depend on the viewer's fonts. `scripts/check-docs.ts` fails when the README doesn't show a manifest image, shows an image that doesn't exist, or when `assets/readme/` holds an SVG the manifest doesn't list.
+`scripts/lib/images.ts` is the manifest: each image's Mermaid source, width and theme. It lists the preview, the picture-mode images, a before-and-after pair, the `/btw` status row, a sequence diagram, a CJK diagram, crossing lines, one image each for five more diagram types, and one image per theme. In each SVG, every glyph is its own `<text>` at `x = column × cell width`, so CJK alignment doesn't depend on the viewer's fonts. `scripts/check-docs.ts` fails when the README doesn't show a manifest image, shows an image that doesn't exist, or when `assets/readme/` holds an SVG the manifest doesn't list.
 
-One image, `picture.svg`, shows image mode: the hero reply with its fence as Mermaid's own picture. Its PNG, `assets/readme/src/preview.png`, comes from mermaid-cli with the plugin's own flags, so remake it with `mmdc` 11 or 12 on PATH before regenerating:
+Five images show image mode. `picture.svg` is the hero reply with its fence as Mermaid's own picture, and `picture-<theme>.svg` is a reply's picture in each curated palette. Their PNGs, in `assets/readme/src/`, come from mermaid-cli with the plugin's own flags, so remake them with `mmdc` 11 or 12 on PATH before regenerating:
 
 ```sh
 node scripts/render-picture.ts
@@ -170,6 +170,7 @@ flowchart LR
 - Each of Home, Usage, Configuration-and-Themes, Architecture and Development-and-Release exists in English, `<Page>.md`, and in Simplified Chinese, `<Page>-zh-CN.md`. The two pages of a pair have the same heading levels, in the same order.
 - Each page opens with `# Title`, a blank line, then one link to its twin: `[Chinese (Simplified)](<Page>-zh-CN)` on an English page, `[英文版](<Page>)` on a Chinese one. It is the only cross-language link.
 - English pages have no CJK outside code. On Chinese pages, every heading, paragraph and table row that has letters has CJK.
+- The folder holds only these top-level `.md` pages: the publisher copies nothing else, and the release compares the whole folder.
 - No HTML and no images: draw diagrams with `mermaid` code blocks. Links go to page names, such as `[Usage](Usage)`, or to the allowlisted hosts `github.com`, `mermaid.js.org` and `docs.anthropic.com`, over `https://`.
 - Usage covers Windows, macOS, Linux, `/mermaid-tty source`, `/mermaid-tty diagram` and `/copy`, and this page shows every local check command.
 
@@ -180,7 +181,7 @@ flowchart LR
 
 3. **Publish the wiki first.** Wait for `publish-wiki` to succeed on the exact `main` commit to be tagged, and check the published pages. GitHub creates a wiki's repository only after its first page is saved in the web UI. If cloning fails, save one page there, then re-run the workflow.
 4. Push a tag equal to `v` plus the plugin version, such as `v1.0.0`, on that commit. Do not create the GitHub Release manually: the tag workflow creates it.
-5. `.github/workflows/release.yml` checks the tag, generates the notes and checks them, requires a successful wiki-publish run for that SHA, and compares the published wiki with `wiki/`. Only then does it create the GitHub Release and check the published notes.
+5. `.github/workflows/release.yml` checks the tag, generates the notes and checks them, requires a successful wiki-publish run for that SHA, and compares the published wiki with `wiki/`. Only then does it create the GitHub Release and check the published notes. If a later step fails for a reason outside the release, re-run the job: it keeps the release that is there and verifies it.
 6. The workflow installs from the GitHub marketplace into a fresh config, checks the listed version, and runs A9 with `--installed`, `--claude-version 2.1.326` and `--scenario all` against that installed copy. A published release alone does not mean this final verification passed.
 
 Don't make the tag with `claude plugin tag`: it makes a tag such as `mermaid-tty--v1.0.0`, which doesn't start with `v`, so `release.yml` doesn't run.

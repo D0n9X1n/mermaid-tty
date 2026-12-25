@@ -467,7 +467,9 @@ test('A4.fit-ladder: wrap takes the first of wrapAt 24, 20, 16, 12, 8 that valid
   )
   assert.deepEqual(flowchart.layout(g, 'wrap', 22), at(16))
   assert.notDeepEqual(at(16), at(12))
-  assert.deepEqual(flowchart.layout(g, 'wrap', 10), at(8, 10))
+  // At 10 columns even the boxes wrapped at 8 don't fit, so the last attempt fails before it is routed.
+  assert.equal(verdict(at(8, 10)), 'row-too-wide')
+  assert.deepEqual(flowchart.layout(g, 'wrap', 10), { reason: 'row-too-wide' })
 })
 // At 60 columns this graph is too wide at natural spacing, draws at tight, and draws taller wrapped: lrToTd takes the
 // tight drawing, so it tries tight before it wraps.

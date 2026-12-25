@@ -43,8 +43,8 @@ export type ClassModel = {
 
 const HEADER = /^classDiagram(?:-v2)?$/
 // An id: letters, digits, _ and -, or a `backtick name`. A ~ in a backtick name fails: Mermaid reads it as a generic
-// there.
-const ID = '(?:[\\p{L}\\p{N}_-]+|`[^`~]+`)'
+// there. No -- in one: Mermaid's lexer reads a line there, so A---B is A -- -B.
+const ID = '(?:(?:[\\p{L}\\p{N}_]|-(?!-))+|`[^`~]+`)'
 // An annotation or a :::name, as Mermaid's lexer reads one word: \w+, but not a word a keyword rule reads first
 // (keywords end at a word boundary), nor a lone o, which its aggregation rule (\s*o\b) reads.
 const WORD =
@@ -55,19 +55,20 @@ const TEXT = '(?:[^:;]|#\\w+;)*'
 // A pattern that must match a whole trimmed line.
 const re = (s: string) => new RegExp(`^${s}$`, 'u')
 // class X, then one of ~T~ (a generic with no comma) and ["label"], then one of :::name and <<annotation>>, then an
-// optional {.
+// optional { or, but after a :::name, an empty { }.
 const CLASS = re(
-  `class\\s+(${ID})(?:~([^~,]+)~|\\[${QUOTED}\\])?(?:\\s*:::\\s*${WORD}|\\s*<<\\s*(${WORD})\\s*>>)?(\\s*\\{)?`,
+  `class\\s+(${ID})(?:~([^~,]+)~|\\[${QUOTED}\\])?` +
+    `(?:\\s*(:::)\\s*${WORD}(?!\\s*\\{\\s*\\})|\\s*<<\\s*(${WORD})\\s*>>)?(\\s*\\{(?:\\s*\\})?)?`,
 )
 const NAMESPACE = re(`namespace\\s+(${ID})(?:\\[${QUOTED}\\])?\\s*\\{`)
-const NOTE = re(`note(?:\\s+for\\s+(${ID}))?\\s+${QUOTED}`)
+const NOTE = re(`note(?: for\\s+(${ID}))?\\s+${QUOTED}`)
 const ANNOTATION = re(`<<\\s*(${WORD})\\s*>>\\s*(${ID})`)
 // X ["c"] <end><line><end> ["c"] Y [: label]: each end <|, |>, *, o, < or > (on either side), and -- or .. between. As
 // Mermaid's lexer reads it, o is an end only before a word boundary (\\w is ASCII there too): --orange is -- then
 // orange.
 const END_RE = '(<\\||\\|>|\\*|o(?!\\w)|<|>)?'
 const RELATION = re(
-  `(${ID})\\s*(?:${QUOTED}\\s*)?${END_RE}(--|\\.\\.)${END_RE}\\s*(?:${QUOTED}\\s*)?(${ID})(?:\\s*:(${TEXT}))?`,
+  `(${ID})\\s*(?:${QUOTED}\\s*)?${END_RE}(--|\\.\\.)${END_RE}\\s*(?:${QUOTED}\\s*)?(${ID})(?:(\\s*:)(${TEXT}))?`,
 )
 const MEMBER = re(`(${ID})\\s*:(${TEXT})`)
 // As Mermaid's lexer reads it: a top-level line holding direction, then spaces (a line end too), then TB, BT, RL or LR,
@@ -101,9 +102,19 @@ const CLICK = re(
 const ACC = /^acc(?:Title|Descr)\s*:/
 // An empty accTitle: or accDescr: fails: Mermaid's lexer then reads the next line as its text (12.2.0, verified).
 const ACC_BLOCK = /^accDescr\s*\{/
-// A keyword, in any case, starting a line: such a line is only that keyword's statement, so one no statement pattern
-// matches, a keyword in another case, or one that starts a longer word, fails.
-const KEYWORD = /^(?:class|cssClass|namespace|note|direction|style|click|link|callback|acc(?:Title|Descr))/i
+// The words Mermaid's lexer reads as keywords wherever one of its tokens starts: at an id's start, and after each - or
+// non-ASCII letter in it, up to a word boundary. An id with one fails, as my-note does. o is its aggregation mark.
+// After class or namespace it reads fewer: data-class is a name there.
+const ALWAYS = 'o|cssClass|callback|link|click|note|href|_self|_blank|_parent|_top'
+const ELSEWHERE = 'class|style|classDef|namespace|classDiagram'
+const KEYWORD_DECLARED = new RegExp(`\\b(?:${ALWAYS})\\b`)
+const KEYWORD_NAMED = new RegExp(`\\b(?:${ALWAYS}|${ELSEWHERE})\\b`)
+// call is one only before a space or the line's end, so call-log --> B and call--> B have names.
+const CALL_END = /\bcall$/
+// These it reads even at the start of a `backtick name`.
+const KEYWORD_QUOTED = /^(?:cssClass|callback|link|click|note|href)\b/
+// A line that starts with one is only that keyword's statement, so one no statement pattern matches fails.
+const KEYWORD = new RegExp(`^(?:${ALWAYS}|${ELSEWHERE})\\b`)
 // A method, as Mermaid's pattern reads one, without a second ( or ), which that pattern reads past.
 const METHOD = /^([#+~-])?([^()]+)\(([^()]*)\)([^()]*)$/
 const END: Record<string, ClassEnd> = {
@@ -119,12 +130,13 @@ const END: Record<string, ClassEnd> = {
 // none.
 type Entry = { box: ClassBox; generic: string | null; labelled: boolean; ns: string | null }
 // The model so far, its classes by id, the class whose { } is open, the namespace whose { } is open, each with the line
-// it opened on (a namespace's filled once a statement comes), the line of an accDescr { whose } has not come (else 0),
-// and each note's class, with the note's line.
+// it opened on (a namespace's filled once a statement comes; a class's styled while its :::name still needs a member,
+// as Mermaid's grammar takes no empty { } after one), the line of an accDescr { whose } has not come (else 0), and each
+// note's class, with the note's line.
 type State = {
   model: ClassModel
   classes: Map<string, Entry>
-  body: { entry: Entry; n: number } | null
+  body: { entry: Entry; n: number; styled: boolean } | null
   ns: { space: Namespace; n: number; filled: boolean } | null
   descr: number
   targets: { id: string; n: number }[]
@@ -169,9 +181,14 @@ function walk(src: Source): ClassModel {
         st.descr = 0
       }
     } else if (st.body && t === '}') {
+      if (st.body.styled) {
+        stop(`syntax:${n}`)
+      }
+
       st.body = null
     } else if (st.body) {
       member(st.body.entry, t, n, true)
+      st.body.styled = false
     }
     // Mermaid's grammar holds a namespace's { } to at least one statement.
     else if (st.ns && t === '}') {
@@ -241,30 +258,35 @@ function statement(t: string, n: number, st: State): void {
   } else if (KEYWORD.test(t)) {
     stop(`syntax:${n}`)
   } else if ((m = ANNOTATION.exec(t))) {
-    annotate(declare(name(m[2]!, n), null, n, st), m[1]!, n)
+    // Mermaid throws on an annotation for a class no statement has declared yet.
+    annotate(st.classes.get(name(m[2]!, n)) ?? stop(`syntax:${n}`), m[1]!, n)
   } else if ((m = RELATION.exec(t))) {
-    relation(m, n, st)
+    relation(m, t, n, st)
   } else if ((m = MEMBER.exec(t))) {
-    member(declare(name(m[1]!, n), null, n, st), m[2]!, n, false)
+    member(declare(name(m[1]!, n, { after: t.slice(m[1]!.length) }), null, n, st), m[2]!, n, false)
   } else {
     stop(`syntax:${n}`)
   }
 }
 
-// A backtick name's text, else the id as written. An unquoted id with a standalone o (- and the ends are boundaries, \w
-// is ASCII) fails on line n: Mermaid's lexer reads that o as aggregation, so `class o-X` is no class statement.
-function name(id: string, n: number): string {
-  if (id.startsWith('`')) {
-    return id.slice(1, -1)
+// A backtick name's text, else the id as written. An unquoted id with a keyword in it fails on line n (- and the ends
+// are boundaries, \w is ASCII), as `class o-X` is no class statement; so does a backtick name that starts with one
+// Mermaid reads there. declared: the name a class or namespace statement gives.
+function name(id: string, n: number, { declared = false, after = '' } = {}): string {
+  const quoted = id.startsWith('`')
+  const text = quoted ? id.slice(1, -1) : id
+  const unquoted = declared ? KEYWORD_DECLARED : KEYWORD_NAMED
+  if (!quoted && !declared && CALL_END.test(text) && /^(?:\s|$)/.test(after)) {
+    return stop(`syntax:${n}`)
   }
 
-  return /\bo\b/.test(id) ? stop(`syntax:${n}`) : id
+  return (quoted ? KEYWORD_QUOTED : unquoted).test(text) ? stop(`syntax:${n}`) : text
 }
 
 // class X, with its ~T~ or ["label"], <<annotation>> and {: declares X, in the open namespace if there is one.
 function classStatement(m: RegExpExecArray, n: number, st: State): void {
-  const [, id = '', generic = null, label = null, annot = null, open] = m
-  const entry = declare(name(id, n), generic, n, st)
+  const [, id = '', generic = null, label = null, styled, annot = null, open] = m
+  const entry = declare(name(id, n, { declared: true }), generic, n, st)
   if (label !== null) {
     relabel(entry, label, n)
   }
@@ -277,8 +299,8 @@ function classStatement(m: RegExpExecArray, n: number, st: State): void {
     enter(entry, st.ns.space, n)
   }
 
-  if (open) {
-    st.body = { entry, n }
+  if (open && !open.endsWith('}')) {
+    st.body = { entry, n, styled: styled !== undefined }
   }
 }
 
@@ -467,10 +489,10 @@ function text(s: string, n: number, field: Field): string {
 }
 
 // X ["c"] <end><line><end> ["c"] Y [: label]: declares X, then Y, and adds the relation.
-function relation(m: RegExpExecArray, n: number, st: State): void {
-  const [, from = '', tailRaw, left, line, right, headRaw, to = '', labelRaw] = m
-  const tail = declare(name(from, n), null, n, st).box.id
-  const head = declare(name(to, n), null, n, st).box.id
+function relation(m: RegExpExecArray, t: string, n: number, st: State): void {
+  const [, from = '', tailRaw, left, line, right, headRaw, to = '', colon = '', labelRaw] = m
+  const tail = declare(name(from, n, { after: t.slice(from.length) }), null, n, st).box.id
+  const head = declare(name(to, n, { after: colon }), null, n, st).box.id
   const opt = (s: string | undefined, f: Field): string | null => (s === undefined ? null : text(s, n, f))
   // A cardinality "none", once trimmed, is hidden: Mermaid's own word for no cardinality.
   const card = (s: string | undefined): string | null => (s?.trim() === 'none' ? null : opt(s, LINE))
@@ -508,7 +530,7 @@ function note(target: string | undefined, raw: string, n: number, st: State): vo
 
 // namespace N or N["l"] {: opens N, whose first block adds it; a later block adds to it, and another label fails.
 function namespace(rawId: string, raw: string | undefined, n: number, st: State): void {
-  const id = name(rawId, n)
+  const id = /^[^`]*\bnamespace\b/.test(rawId) ? stop(`syntax:${n}`) : name(rawId, n, { declared: true })
   const label = raw === undefined ? null : text(raw, n, LINE)
   let space = st.model.namespaces.find((s) => s.id === id)
   if (!space) {

@@ -93,7 +93,8 @@ test('A5.errors: an end with nothing open, a subgraph header in no listed form, 
     ['end', 'syntax:2'],
     ['subgraph s\nend\nend', 'syntax:4'],
     ['subgraph', 'syntax:2'],
-    ['subgraph a b\nend', 'syntax:2'],
+    ['subgraph front end\nend', 'syntax:2'],
+    ['subgraph a b [x]\nend', 'syntax:2'],
     ['subgraph a [x] y\nend', 'syntax:2'],
     ['subgraph a [x\nend', 'syntax:2'],
     ['subgraph a "x"\nend', 'syntax:2'],
@@ -353,4 +354,34 @@ test('An LR chart with two subgraphs, case 2, draws at 120, 80 and 60 columns', 
 
     assert.ok('drawing' in r && validate(r.drawing) === null, `${columns}`)
   }
+})
+
+test('A1: an unquoted title of several words titles its subgraph, which no statement can then name', () => {
+  const g = P('subgraph Data Layer\nA\nend\nsubgraph Web Layer\nB\nend\nA --> B\nB --> Data')
+  assert.deepEqual(
+    g.clusters.map((c: any) => [c.title, c.nodes]),
+    [
+      ['Data Layer', ['A']],
+      ['Web Layer', ['B']],
+    ],
+  )
+  assert.deepEqual(
+    g.nodes.map((n: any) => n.id),
+    ['A', 'B', 'Data'],
+  )
+})
+
+test('A5.errors: a node with the name Mermaid gives a subgraph of several words falls back; without one, it is a node', () => {
+  assertFails([
+    ['subgraph Data Layer\nA\nend\nsubGraph0 --> C', 'id-collision'],
+    ['subgraph Data Layer\nA\nend\nsubgraph subGraph0 [Explicit]\nB\nend', 'id-collision'],
+  ])
+  assert.equal(P('subgraph Data\nA\nend\nsubGraph0 --> C').nodes.length, 3)
+})
+test('A5.errors: an @ in the first word of an unquoted subgraph title falls back', () => {
+  assertFails([
+    ['subgraph S[u@x.com]\nA\nend', 'syntax:2'],
+    ['subgraph S [u@x.com]\nA\nend', 'syntax:2'],
+  ])
+  assert.equal(P('subgraph S [to u@x.com]\nA\nend').clusters[0].title, 'to u@x.com')
 })

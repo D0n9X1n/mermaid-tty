@@ -388,6 +388,29 @@ class ProvenanceTests(unittest.TestCase):
         self.assertNotIn("[#2]", notes)
         self.assertNotIn("[#3]", notes)
 
+    def test_project_closure_is_disclosed_as_manual(self):
+        # A project's closer names no repository and no commit, so nothing in Git proves what it resolved.
+        with patch.dict(os.environ, GIT_COMMITTER_DATE="2026-09-01T00:00:00Z"):
+            base = self.commit("release boundary")
+        with patch.dict(os.environ, GIT_COMMITTER_DATE="2026-09-10T00:00:00Z"):
+            head = self.commit("Fixes #1")
+        self.association(head)
+        self.issue(1, [{"__typename": "ProjectV2"}])
+        item = self.fixture["issue:owner/repo:1:"]["body"]["data"]["repository"]["issueOrPullRequest"]
+        item.update(state="CLOSED", closedAt="2026-09-05T00:00:00Z")
+        item["timelineItems"]["nodes"][0]["createdAt"] = "2026-09-05T00:00:00Z"
+
+        notes = self.collect(head=head, base=base)
+
+        verified, disclosed = notes.split("## Manually closed issues (unverified release linkage)")
+        self.assertNotIn("[#1]", verified)
+        self.assertIn("[#1]", disclosed)
+
+    def test_a_colon_may_follow_the_closing_keyword(self):
+        # GitHub closes an issue for "Closes: #1" as it does for "Closes #1".
+        self.assertEqual(release.closing_references("Closes: #1, #2\nFIXES: other/repo#3\nRefs: #4", "owner/repo"),
+                         {("owner/repo", 1), ("owner/repo", 2), ("other/repo", 3)})
+
     def test_manual_closure_needs_valid_metadata_and_current_closed_event(self):
         # Missing dates remain errors; reopened, prior-shipped, or non-current manual closures are not new disclosures.
         head = self.commit("Fixes #1")

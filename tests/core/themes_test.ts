@@ -52,7 +52,7 @@ const MORE = {
   nord: '#2E3440 #2E3440 #D08770 #81A1C1 #88C0D0 #A3BE8C #EBCB8B #D08770 #B48EAD #81A1C1 #BF616A #5E81AC',
   dracula: '#282A36 #282A36 #FF5555 #6272A4 #8BE9FD #50FA7B #F1FA8C #FFB86C #FF79C6 #BD93F9 #FF5555 #6272A4',
   gruvbox: '#282828 #282828 #EBDBB2 #458588 #83A598 #B8BB26 #FABD2F #FE8019 #FB4934 #D3869B #458588 #928374',
-  solarized: '#002B36 #FDF6E3 #6C71C4 #859900 #268BD2 #859900 #B58900 #CB4B16 #93A1A1 #D33682 #6C71C4 #2AA198',
+  solarized: '#002B36 #002B36 #6C71C4 #859900 #268BD2 #859900 #B58900 #CB4B16 #93A1A1 #D33682 #6C71C4 #2AA198',
   mono: '- - - - - - - - - - - -',
 }
 // Each theme's line colors, in the order crossing edges take them.
@@ -144,6 +144,7 @@ function broken(edits: Inks): typeof THEMES {
     const p = themes[t as ThemeName] as {
       background: string | null
       surface: string | null
+      onFill: string | null
       roles: Inks
       series: Inks
     }
@@ -151,6 +152,8 @@ function broken(edits: Inks): typeof THEMES {
       p.background = color
     } else if (ink === 'surface') {
       p.surface = color
+    } else if (ink === 'onFill') {
+      p.onFill = color
     } else if (Object.hasOwn(p.roles, ink)) {
       p.roles[ink] = color
     } else if (Object.hasOwn(p.series, ink)) {
@@ -175,6 +178,7 @@ test('VR.in-ci: paletteProblems reports a low contrast and look-alike roles or s
     ),
     [
       'nord.node #2E3440: contrast 1.00 < 3 on #2E3440',
+      'nord.onFill #2E3440: contrast 1.00 < 3 on node #2E3440',
       'dracula.node #8BE9FD ~ value #8BE9FD: OKLab distance 0.0000 < 0.08',
       'gruvbox.s1 #83A598 ~ s8 #83A598: OKLab distance 0.0000 < 0.08',
       'solarized.value #002B36: contrast 1.00 < 3 on #002B36',
@@ -192,6 +196,12 @@ test('VR.in-ci: the limits are contrast 3 and OKLab distance 0.08, for roles and
       'solarized.s1 #268BD2 ~ s8 #0071DD: OKLab distance 0.0786 < 0.08',
     ],
   )
+})
+test("a pill's text reads on both colors that fill it: solarized's cream does on its node color, not its decision", () => {
+  assert.deepEqual(paletteProblems(broken({ 'solarized.onFill': '#FDF6E3', 'gruvbox.onFill': 'text' })), [
+    'gruvbox.onFill is not #rrggbb: text',
+    'solarized.onFill #FDF6E3: contrast 2.98 < 3 on decision #B58900',
+  ])
 })
 test('a curated surface is #rrggbb, set apart from the background but close to it, as the editor themes shade panels', () => {
   assert.deepEqual(paletteProblems(broken({ 'nord.surface': '#2E3440', 'dracula.surface': '#F8F8F2' })), [

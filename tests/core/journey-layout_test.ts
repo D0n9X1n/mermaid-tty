@@ -190,3 +190,9 @@ test('A4: a score on a half-eighth boundary rounds half up: 1.03125 draws 17 eig
     [{ owner: 't0', eighths: 17, axis: 'h' }],
   )
 })
+
+test('A5.errors: a line that starts with one % is a comment to Mermaid, so it falls back', () => {
+  assert.deepEqual(journey.parse(readSource('journey\nsection S\n% done: 3: Me\nx: 3: Me') as any), {
+    reason: 'syntax:3',
+  })
+})

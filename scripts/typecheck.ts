@@ -1,6 +1,8 @@
 // Type-checks core/, and hooks/ when the engine types are in .claude-plugin/types/claude-code, with the TypeScript
 // pinned in scripts/TS_VERSION. npx fetches it into its own cache and the tsconfig lives in a temporary directory, so
-// nothing is installed or written in the repo. Usage: node scripts/typecheck.ts (exits with tsc's status)
+// nothing is installed or written in the repo. Claude Code writes the engine types when it loads the plugin from this
+// folder, and Git ignores them, so a fresh checkout has none. Usage: node scripts/typecheck.ts [--hooks] (exits with
+// tsc's status; with --hooks, exits 1 when the types are missing rather than leaving hooks/ out)
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -75,9 +77,14 @@ export type Spawn = (
 
 // Type-checks the repo at root: writes its tsconfig to a temp dir and runs tsc there with spawn. Returns tsc's status,
 // or 1 when tsc was killed or never started (status null, or an error set). The dir is removed in every case; an error
-// that spawn throws propagates, after the removal.
-export function run(root: string, spawn: Spawn = spawnSync): number {
+// that spawn throws propagates, after the removal. With needsHooks, 1 before any of that when hooks/ can't be checked.
+export function run(root: string, spawn: Spawn = spawnSync, needsHooks = false): number {
   const hooks = existsSync(join(root, '.claude-plugin', 'types', 'claude-code'))
+  if (needsHooks && !hooks) {
+    console.error('typecheck: --hooks needs .claude-plugin/types/claude-code; load the plugin once with --plugin-dir')
+    return 1
+  }
+
   const version = readFileSync(join(root, 'scripts', 'TS_VERSION'), 'utf8').trim()
   const dir = mkdtempSync(join(tmpdir(), 'mtty-tsc-'))
   try {
@@ -94,8 +101,8 @@ export function run(root: string, spawn: Spawn = spawnSync): number {
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)))
 
 // The CLI: type-checks this repo with spawn, the real spawnSync unless a test passes a fake.
-export function main(spawn: Spawn = spawnSync): number {
-  return run(ROOT, spawn)
+export function main(spawn: Spawn = spawnSync, argv: readonly string[] = process.argv.slice(2)): number {
+  return run(ROOT, spawn, argv.includes('--hooks'))
 }
 
 if (isMain(import.meta)) {

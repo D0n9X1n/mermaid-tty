@@ -4,7 +4,8 @@ import { isWide, unsupported, width } from './width.ts'
 
 // How a field's text reaches the screen in Mermaid 12.2.0, as rendered in Chrome under securityLevel strict:
 // html, an HTML label; markdown, an HTML label marked renders (labelType 'markdown'); plain, text as written;
-// sanitized, DOMPurify's output; escaped, < and > escaped; member, a class member (an HTML label marked renders, too).
+// sanitized, DOMPurify's output; escaped, < > and = escaped, an = shown as &equals;; member, a class member (an HTML
+// label marked renders, too).
 export type Mode = 'html' | 'markdown' | 'plain' | 'sanitized' | 'escaped' | 'member'
 // What a <br> does there: any spelling splits; only lowercase <br> splits; each is drawn as written; or none can be
 // drawn.
@@ -32,7 +33,10 @@ const RULES: Readonly<Record<Mode, readonly (readonly [RegExp, string])[]>> = {
     [/&(?:#|[A-Za-z]{2})/, 'entity'],
   ],
   sanitized: [[/</, 'html']],
-  escaped: [[/[<>]/, 'html']],
+  escaped: [
+    [/[<>]/, 'html'],
+    [/=/, 'entity'],
+  ],
   member: [
     [/</, 'html'],
     [/&(?:#|\p{L}{2})/u, 'entity'],

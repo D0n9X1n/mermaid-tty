@@ -18,12 +18,21 @@ const KEYWORD: Readonly<Record<IdKind, RegExp>> = {
   subgraph: new RegExp(String.raw`^(?:${ACC}|end\s*(?:;|$)|(?:${TARGETS}|default)\b)`),
 }
 
+// Where a token starts, the lexer's link rules come before an id's own too, with the end mark they may open with: x-->
+// is a crossed link, not the id x, though ax--> is the id ax.
+const MARKED_LINK = /^[xo](?:--|==|-?\.+-|-\.)/
+
 // Whether the lexer would not read id, of kind, as that id. rest is what follows it to its statement's end, then the
 // character that ends the statement: ';' right after it, else a line break. An edge id is one id@ token (LINK_ID) once
 // no keyword matches at its start, so only its start counts.
 export function misread(id: string, rest: string, kind: IdKind): boolean {
   const starts = kind === 'edge' ? [0] : tokenStarts(id)
-  return starts === null || starts.some((s) => KEYWORD[kind].test(id.slice(s) + rest))
+  return (
+    starts === null ||
+    starts.some(
+      (s) => KEYWORD[kind].test(id.slice(s) + rest) || (kind === 'node' && MARKED_LINK.test(id.slice(s) + rest)),
+    )
+  )
 }
 
 // Each index of id where the lexer starts a token, or null if a character of it is no token there (non-ASCII, outside
