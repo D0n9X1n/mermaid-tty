@@ -32,23 +32,37 @@ const cleanup = (t: string): string =>
     .replace(/<(\w+)([^>]*)>/g, (_, tag: string, attrs: string) => `<${tag}${attrs.replace(/="([^"]*)"/g, "='$1'")}>`)
 
 // Mermaid's cleanupComments drops a %% line only when a character follows the %%, so a line that is only %% reaches the
-// type's own lexer. These read it: flowchart as a node, a class body as a member, ER as an error. gantt, journey and
-// timeline skip it, but not before their header. Every other type skips it anywhere.
+// type's own lexer. These read it: flowchart as a node, a class body as a member, ER and a class namespace as an error.
+// gantt, journey and timeline skip it, but not before their header. Every other type skips it anywhere.
 const BARE_READ = /^\s*(?:flowchart|graph|erDiagram)/
 const BARE_FIRST = /^\s*(?:gantt|journey|timeline)/
 
 type Line = { n: number; text: string }
 
-// Whether the type of header head reads a %% alone on line n, the other lines being lines.
-function readsBare(n: number, head: Line, lines: readonly Line[]): boolean {
-  if (/^\s*classDiagram/.test(head.text)) {
-    const above = lines.filter((l) => l.n < n)
-    return (
-      above.findLastIndex((l) => /^\s*class\s.*\{\s*$/.test(l.text)) > above.findLastIndex((l) => /^\s*\}/.test(l.text))
-    )
+// Whether the type of header head reads one of the %% lines at the line numbers in bare, in order, the other lines
+// being lines.
+function readsBare(bare: readonly number[], head: Line, lines: readonly Line[]): boolean {
+  if (bare.length === 0 || !/^\s*classDiagram/.test(head.text)) {
+    return bare.length > 0 && (BARE_READ.test(head.text) || (bare[0]! < head.n && BARE_FIRST.test(head.text)))
   }
 
-  return BARE_READ.test(head.text) || (n < head.n && BARE_FIRST.test(head.text))
+  let depth = 0
+  let next = 0
+  for (const { n, text } of lines) {
+    for (; next < bare.length && bare[next]! < n; next++) {
+      if (depth > 0) {
+        return true
+      }
+    }
+
+    if (/^\s*(?:class|namespace)\s.*\{\s*$/.test(text)) {
+      depth++
+    } else if (/^\s*\}/.test(text)) {
+      depth = Math.max(0, depth - 1)
+    }
+  }
+
+  return false
 }
 
 export function readSource(text: string): Source | Fail {
@@ -169,7 +183,7 @@ export function scanSource(text: string): Source | Fail {
     return fail('empty')
   }
 
-  if (bare.some((n) => readsBare(n, head, lines))) {
+  if (readsBare(bare, head, lines)) {
     return fail('directive')
   }
 

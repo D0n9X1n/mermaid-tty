@@ -68,7 +68,7 @@ const ANNOTATION = re(`<<\\s*(${WORD})\\s*>>\\s*(${ID})`)
 // orange.
 const END_RE = '(<\\||\\|>|\\*|o(?!\\w)|<|>)?'
 const RELATION = re(
-  `(${ID})\\s*(?:${QUOTED}\\s*)?${END_RE}(--|\\.\\.)${END_RE}\\s*(?:${QUOTED}\\s*)?(${ID})(?:\\s*:(${TEXT}))?`,
+  `(${ID})\\s*(?:${QUOTED}\\s*)?${END_RE}(--|\\.\\.)${END_RE}\\s*(?:${QUOTED}\\s*)?(${ID})(?:(\\s*:)(${TEXT}))?`,
 )
 const MEMBER = re(`(${ID})\\s*:(${TEXT})`)
 // As Mermaid's lexer reads it: a top-level line holding direction, then spaces (a line end too), then TB, BT, RL or LR,
@@ -108,8 +108,9 @@ const ACC_BLOCK = /^accDescr\s*\{/
 const ALWAYS = 'o|cssClass|callback|link|click|note|href|_self|_blank|_parent|_top'
 const ELSEWHERE = 'class|style|classDef|namespace|classDiagram'
 const KEYWORD_DECLARED = new RegExp(`\\b(?:${ALWAYS})\\b`)
-// call is one only before a space or the line's end, so call-log is a name.
-const KEYWORD_NAMED = new RegExp(`\\b(?:${ALWAYS}|${ELSEWHERE})\\b|\\bcall$`)
+const KEYWORD_NAMED = new RegExp(`\\b(?:${ALWAYS}|${ELSEWHERE})\\b`)
+// call is one only before a space or the line's end, so call-log --> B and call--> B have names.
+const CALL_END = /\bcall$/
 // These it reads even at the start of a `backtick name`.
 const KEYWORD_QUOTED = /^(?:cssClass|callback|link|click|note|href)\b/
 // A line that starts with one is only that keyword's statement, so one no statement pattern matches fails.
@@ -260,9 +261,9 @@ function statement(t: string, n: number, st: State): void {
     // Mermaid throws on an annotation for a class no statement has declared yet.
     annotate(st.classes.get(name(m[2]!, n)) ?? stop(`syntax:${n}`), m[1]!, n)
   } else if ((m = RELATION.exec(t))) {
-    relation(m, n, st)
+    relation(m, t, n, st)
   } else if ((m = MEMBER.exec(t))) {
-    member(declare(name(m[1]!, n), null, n, st), m[2]!, n, false)
+    member(declare(name(m[1]!, n, { after: t.slice(m[1]!.length) }), null, n, st), m[2]!, n, false)
   } else {
     stop(`syntax:${n}`)
   }
@@ -271,17 +272,21 @@ function statement(t: string, n: number, st: State): void {
 // A backtick name's text, else the id as written. An unquoted id with a keyword in it fails on line n (- and the ends
 // are boundaries, \w is ASCII), as `class o-X` is no class statement; so does a backtick name that starts with one
 // Mermaid reads there. declared: the name a class or namespace statement gives.
-function name(id: string, n: number, declared = false): string {
+function name(id: string, n: number, { declared = false, after = '' } = {}): string {
   const quoted = id.startsWith('`')
   const text = quoted ? id.slice(1, -1) : id
   const unquoted = declared ? KEYWORD_DECLARED : KEYWORD_NAMED
+  if (!quoted && !declared && CALL_END.test(text) && /^(?:\s|$)/.test(after)) {
+    return stop(`syntax:${n}`)
+  }
+
   return (quoted ? KEYWORD_QUOTED : unquoted).test(text) ? stop(`syntax:${n}`) : text
 }
 
 // class X, with its ~T~ or ["label"], <<annotation>> and {: declares X, in the open namespace if there is one.
 function classStatement(m: RegExpExecArray, n: number, st: State): void {
   const [, id = '', generic = null, label = null, styled, annot = null, open] = m
-  const entry = declare(name(id, n, true), generic, n, st)
+  const entry = declare(name(id, n, { declared: true }), generic, n, st)
   if (label !== null) {
     relabel(entry, label, n)
   }
@@ -484,10 +489,10 @@ function text(s: string, n: number, field: Field): string {
 }
 
 // X ["c"] <end><line><end> ["c"] Y [: label]: declares X, then Y, and adds the relation.
-function relation(m: RegExpExecArray, n: number, st: State): void {
-  const [, from = '', tailRaw, left, line, right, headRaw, to = '', labelRaw] = m
-  const tail = declare(name(from, n), null, n, st).box.id
-  const head = declare(name(to, n), null, n, st).box.id
+function relation(m: RegExpExecArray, t: string, n: number, st: State): void {
+  const [, from = '', tailRaw, left, line, right, headRaw, to = '', colon = '', labelRaw] = m
+  const tail = declare(name(from, n, { after: t.slice(from.length) }), null, n, st).box.id
+  const head = declare(name(to, n, { after: colon }), null, n, st).box.id
   const opt = (s: string | undefined, f: Field): string | null => (s === undefined ? null : text(s, n, f))
   // A cardinality "none", once trimmed, is hidden: Mermaid's own word for no cardinality.
   const card = (s: string | undefined): string | null => (s?.trim() === 'none' ? null : opt(s, LINE))
@@ -525,7 +530,7 @@ function note(target: string | undefined, raw: string, n: number, st: State): vo
 
 // namespace N or N["l"] {: opens N, whose first block adds it; a later block adds to it, and another label fails.
 function namespace(rawId: string, raw: string | undefined, n: number, st: State): void {
-  const id = /\bnamespace\b/.test(rawId) ? stop(`syntax:${n}`) : name(rawId, n, true)
+  const id = /^[^`]*\bnamespace\b/.test(rawId) ? stop(`syntax:${n}`) : name(rawId, n, { declared: true })
   const label = raw === undefined ? null : text(raw, n, LINE)
   let space = st.model.namespaces.find((s) => s.id === id)
   if (!space) {

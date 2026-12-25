@@ -227,6 +227,20 @@ class SessionTests(unittest.TestCase):
             self.assertTrue(os.WIFSIGNALED(status), script)
             self.assertEqual(os.WTERMSIG(status), signal.SIGHUP, script)
 
+    def test_output_written_right_before_the_end_is_never_lost(self):
+        # The launcher is slow to read, so all of it is still in the pty when Claude Code ends.
+        select = launcher.select.select
+
+        def slow_select(*arguments):
+            time.sleep(0.1)
+            return select(*arguments)
+
+        for _ in range(5):
+            with patch.object(launcher.select, "select", slow_select):
+                _, output = self.relay("import os; os.write(1, b'x' * 500 + b'last')")
+
+            self.assertTrue(output.endswith(b"last"), output)
+
     def test_a_kitty_command_from_the_child_comes_out_wrapped(self):
         _, output = self.relay("import os; os.write(1, b'\\x1b_Ga=T;QUJD\\x1b\\\\')")
         self.assertIn(launcher.passthrough(b"\x1b_Ga=T;QUJD\x1b\\"), output)
@@ -380,7 +394,7 @@ class SuspendTests(SessionTests):
             "import importlib.util, os, signal, sys\n"
             "spec = importlib.util.spec_from_file_location('l', sys.argv[1])\n"
             "module = importlib.util.module_from_spec(spec)\nspec.loader.exec_module(module)\n"
-            "module.Session.suspend = lambda self: (self.drain_stop(), os.kill(os.getpid(), signal.SIGKILL))\n"
+            "module.Session.suspend = lambda self: (self.drain(0.1), os.kill(os.getpid(), signal.SIGKILL))\n"
             "module.Session([sys.executable, '-c', sys.argv[2]], stdin=os.pipe()[0], stdout=1).relay()\n"
         )
         run = subprocess.run(

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { leaveItems, splitFences, type Segment } from '../../hooks/fences.ts'
+import { apartFrom, split, splitFences, type Segment } from '../../hooks/fences.ts'
 
 const F = '```mermaid\nflowchart TD\nA-->B\n```\n'
 const CR = 'Hi\r\n```mermaid\r\nflowchart TD\r\nA-->B\r\n```\r\nBye'
@@ -445,35 +445,50 @@ test('a line of inline HTML read as an HTML block never hides the fence that fol
   }
 })
 
-test("a diagram in a list names its items' content columns, outermost first; one at the top level names none", () => {
-  const items = (reply: string) => splitFences(reply).flatMap((s) => (s.kind === 'mermaid' ? [s.items] : []))
-  assert.deepEqual(items('```mermaid\nA\n```\n'), [undefined])
-  assert.deepEqual(items('1. a\n\n   ```mermaid\n   A\n   ```\n'), [[3]])
-  assert.deepEqual(items('- a\n  - b\n\n   ```mermaid\n   A\n   ```\n'), [[2]])
-})
+// The prose after the first diagram of reply, as it is drawn apart from it.
+const apart = (reply: string) => {
+  const r = split(reply)
+  const drawn = r.segments.findIndex((s) => s.kind === 'mermaid')
+  return r.segments
+    .slice(drawn + 1)
+    .map((_, k) => apartFrom(r, drawn, drawn + 1 + k))
+    .join('')
+}
+const IN_ITEM = '1. a\n\n   ```mermaid\n   A\n   ```\n'
 
 test('text after a diagram in a list item loses the indentation of the items it goes on with, and no more', () => {
-  for (const [items, prose, want] of [
+  for (const [after, want] of [
     // The item's own text and its nested list.
-    [[3], '\n   text\n\n     - nested\n', '\ntext\n\n  - nested\n'],
+    ['\n   text\n\n     - nested\n', '\ntext\n\n  - nested\n'],
     // The next item, and all after it, stay as written.
-    [[3], '\n   text\n2. next\n\n   more\n', '\ntext\n2. next\n\n   more\n'],
-    // A line in the outer item only, then text in that item.
-    [[3, 6], '\n      inner\n    - c\n   outer\n', '\ninner\n - c\nouter\n'],
-    // A code block keeps its own indentation; line ends and blank lines are kept.
-    [[2], '  ```js\r\n    f()\r\n\r\n  ```\r\n', '```js\r\n  f()\r\n\r\n```\r\n'],
+    ['\n   text\n2. next\n\n   more\n', '\ntext\n2. next\n\n   more\n'],
+    // A code block keeps its own indentation, a tab in it included; line ends and blank lines are kept.
+    ['   ```js\r\n     f()\r\n   \tg()\r\n\r\n   ```\r\n', '```js\r\n  f()\r\n\tg()\r\n\r\n```\r\n'],
+    // A tab after the indentation is the columns it spans there.
+    ['   \tprose\n', ' prose\n'],
     // A lazy line goes on with the item's paragraph, so the item goes on after it; a new block does not.
-    [[3], '   first\nlazy\n\n    next\n', 'first\nlazy\n\n next\n'],
-    [[3], '   first\n# Heading\n\n    code\n', 'first\n# Heading\n\n    code\n'],
-    // Indented code and a heading's underline are no paragraph to go on with either.
-    [[3], '       code\noutside\n\n    code\n', '    code\noutside\n\n    code\n'],
-    [[3], '   Title\n   ===\noutside\n\n    code\n', 'Title\n===\noutside\n\n    code\n'],
-    // Nor does a line that ends a code block's item.
-    [[3], '   ```\n   x\ny\n    z\n', '```\nx\ny\n    z\n'],
-    // A tab counts to the next multiple of four.
-    [[2], '\ttext', '  text'],
-    [[], '     code\n', '     code\n'],
+    ['   first\nlazy\n\n    next\n', 'first\nlazy\n\n next\n'],
+    ['   first\n# Heading\n\n    code\n', 'first\n# Heading\n\n    code\n'],
+    // Indented code, a heading, its underline or a heading in a nested item is no paragraph to go on with.
+    ['       code\noutside\n\n    code\n', '    code\noutside\n\n    code\n'],
+    ['   Title\n   ===\noutside\n\n    code\n', 'Title\n===\noutside\n\n    code\n'],
+    ['   - # Done\noutside\n\n    code\n', '- # Done\noutside\n\n    code\n'],
+    ['   > # Done\noutside\n\n    code\n', '> # Done\noutside\n\n    code\n'],
+    ['   -\noutside\n\n    code\n', '-\noutside\n\n    code\n'],
+    // A line that ends a code block's item ends the block.
+    ['   ```\n   x\ny\n\n    z\n', '```\nx\ny\n\n    z\n'],
   ] as const) {
-    assert.equal(leaveItems(prose, items), want, JSON.stringify(prose))
+    assert.equal(apart(IN_ITEM + after), want, JSON.stringify(after))
   }
+})
+test('text after a diagram in a nested item loses only what the items it is still in take', () => {
+  const nested = '- a\n  - b\n\n    ```mermaid\n    A\n    ```\n'
+  // This fence is indented four columns, so it is not drawn, and the reply is one segment of prose.
+  assert.equal(split(nested).segments.length, 1)
+  const inner = '- - b\n\n   ```mermaid\n   A\n   ```\n  still in the outer\n\n      code\n'
+  assert.equal(apart(inner).includes('still in the outer'), true)
+})
+test('at the top level, text after a diagram stays as written', () => {
+  const reply = '```mermaid\nA\n```\n     code\n- x\n\n  y\n'
+  assert.equal(apart(reply), '     code\n- x\n\n  y\n')
 })

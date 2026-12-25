@@ -490,9 +490,12 @@ test('A5: a state id that only starts with a keyword is a state, and a keyword r
     [ids[0], 'z', ...ids.slice(1)],
   )
 })
-test('A5: default is a keyword at the root and a state in a composite, as in Mermaid', () => {
-  assert.equal(P('state A {\ndefault --> x\n}').graph.edges[0].from, 'default')
-  assert.deepEqual(P('default --> x'), { reason: 'syntax:2' })
+test('A5: default, click, href and scale are keywords at the root and states in a composite, as in Mermaid', () => {
+  for (const id of ['default', 'click', 'href', 'scale', 'stateDiagram']) {
+    assert.equal(P(`state A {\n${id} --> x\ny --> ${id}\n}`).graph.edges[1].to, id)
+    assert.deepEqual(P(`${id} --> x`), { reason: 'syntax:2' }, id)
+    assert.deepEqual(P(`x --> ${id}`), { reason: 'syntax:2' }, id)
+  }
 })
 test('A5: an id with a - is read after state, where Mermaid reads one', () => {
   assert.equal(P('state "In progress" as in-progress').graph.nodes[0].id, 'in-progress')

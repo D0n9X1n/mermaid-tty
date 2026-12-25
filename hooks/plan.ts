@@ -2,7 +2,7 @@
 // so node --test can import it.
 import { isFail } from '../core/fail.ts'
 import { createRenderer, type Rows } from '../core/render.ts'
-import { leaveItems, splitFences } from './fences.ts'
+import { apartFrom, split } from './fences.ts'
 import {
   COMPACT,
   createPictures,
@@ -145,7 +145,8 @@ async function planReply(
       void Promise.resolve($.ui.log(`mermaid-tty fallback: ${reason}`, { to: 'debug' })).catch(() => {})
     } catch {}
   }
-  const segments = splitFences(e.props.text)
+  const reply = split(e.props.text)
+  const { segments } = reply
   const colored = segments.some((s) => s.kind === 'mermaid') ? (await readCrossings(crossings)) !== 'off' : true
   const look =
     m === 'diagram' && segments.some((s) => s.kind === 'mermaid')
@@ -153,9 +154,9 @@ async function planReply(
       : null
   const shown = look ? await readSize(size) : 'full'
   const parts: ({ prose: string } | { rows: Rows } | { picture: Picture })[] = []
-  // The list items each drawn part is in, by the part's index: the prose after it is drawn apart from them.
-  const items = new Map<number, readonly number[]>()
-  for (const s of segments) {
+  // The last segment drawn, or -1: the prose after it is drawn apart from the list items it is in.
+  let drawn = -1
+  for (const [k, s] of segments.entries()) {
     let picture: Picture | undefined
     if (s.kind === 'mermaid' && look) {
       try {
@@ -167,32 +168,25 @@ async function planReply(
       s.kind === 'mermaid' && !picture
         ? renderer.render(s.body, { columns, theme, crossings: colored }, (f) => log(f.reason))
         : null
-    if (s.kind === 'mermaid' && (picture || (r && !isFail(r)))) {
-      items.set(parts.length, s.items ?? [])
-    }
-
     if (picture) {
       parts.push({ picture: sized(picture, shown, columns) })
+      drawn = k
     } else if (r && !isFail(r)) {
       parts.push({ rows: r })
+      drawn = k
     } else {
+      const text = drawn < 0 ? s.text : apartFrom(reply, drawn, k)
       const last = parts[parts.length - 1]
       if (last && 'prose' in last) {
-        last.prose += s.text
+        last.prose += text
       } else {
-        parts.push({ prose: s.text })
+        parts.push({ prose: text })
       }
     }
   }
 
-  if (items.size === 0) {
+  if (drawn < 0) {
     return null
-  }
-
-  for (const [i, p] of parts.entries()) {
-    if ('prose' in p) {
-      p.prose = leaveItems(p.prose, items.get(i - 1) ?? [])
-    }
   }
 
   if (!fitsDrawing(parts, around)) {

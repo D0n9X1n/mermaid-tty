@@ -246,13 +246,15 @@ def copy_window_size(source, target):
     fcntl.ioctl(target, termios.TIOCSWINSZ, size)
 
 
-def hold(argv, stopped, resume):
+def hold(argv, says, hears):
     """Run Claude Code as the foreground job of this process's session, and end as it ended; never returns.
 
     Claude Code suspends itself with SIGTSTP, which the kernel discards for a process whose group has no parent in its
     own session, as a pty's first process has none. So the pty's first process is this one, standing where a shell
-    would. When Claude Code stops, it writes to `stopped` and waits on `resume`, whose end means the launcher is gone:
-    then it hangs Claude Code up, as a shell that exits does its stopped jobs."""
+    would. When Claude Code stops or ends, it says so on `says` and waits on `hears`, whose end means the launcher is
+    gone. After a stop it then continues Claude Code, or, with the launcher gone, hangs it up, as a shell that exits
+    does its stopped jobs. It outlives Claude Code until the launcher has read the last output, since a pty may drop
+    what is unread as its first process ends."""
     try:
         # Held back until each process is ready for them, so none is lost or taken by the wrong one.
         inherited = signal.pthread_sigmask(signal.SIG_BLOCK, {*FORWARDED, signal.SIGTTOU})
@@ -280,12 +282,14 @@ def hold(argv, stopped, resume):
             if not os.WIFSTOPPED(status):
                 break
 
-            os.write(stopped, b"s")
-            if not os.read(resume, 1):
+            os.write(says, b"s")
+            if not os.read(hears, 1):
                 send(-claude, signal.SIGHUP)
 
             send(-claude, signal.SIGCONT)
 
+        os.write(says, b"e")
+        os.read(hears, 1)
         end_by_signal(status)
         os._exit(os.waitstatus_to_exitcode(status))
     finally:
@@ -309,17 +313,17 @@ class Session:
         self.stdout = sys.stdout.fileno() if stdout is None else stdout
         # Started with SIGCHLD ignored, neither this process nor hold could wait for the one it started.
         signal.signal(signal.SIGCHLD, signal.SIG_DFL)
-        # hold's pipes: it says Claude Code stopped, and ends when Claude Code does; this launcher says to resume it.
-        self.stopped, says_stopped = os.pipe()
-        hears_resume, self.resume = os.pipe()
+        # The pipes to hold: it says Claude Code stopped or ended, and this launcher tells it to go on.
+        self.hears, holder_says = os.pipe()
+        holder_hears, self.says = os.pipe()
         self.pid, self.master = pty.fork()
         if self.pid == 0:
-            os.close(self.stopped)
-            os.close(self.resume)
-            hold(argv, says_stopped, hears_resume)
+            os.close(self.hears)
+            os.close(self.says)
+            hold(argv, holder_says, holder_hears)
 
-        os.close(says_stopped)
-        os.close(hears_resume)
+        os.close(holder_says)
+        os.close(holder_hears)
 
         # A blocking write would wait for Claude Code to read while it waits for its output to be read.
         os.set_blocking(self.master, False)
@@ -357,34 +361,18 @@ class Session:
 
     def relay(self):
         has_input = True
-        deadline = None
         while True:
-            watched = [self.master]
-            if self.status is None:
-                watched.append(self.stopped)
-
+            watched = [self.master, self.hears]
             if has_input and len(self.queued) < MAX_QUEUED_BYTES:
                 watched.append(self.stdin)
 
-            timeout = None
-            if self.status is not None:
-                self.queued = b""
-                deadline = deadline if deadline is not None else time.monotonic() + DRAIN_LIMIT_S
-                timeout = DRAIN_TIMEOUT_S
+            ready, writable, _ = select.select(watched, [self.master] if self.queued else [], [])
+            if self.hears in ready:
+                if os.read(self.hears, 1) != b"s":
+                    self.drain(DRAIN_TIMEOUT_S)
+                    return
 
-            ready, writable, _ = select.select(watched, [self.master] if self.queued else [], [], timeout)
-            if not ready and not writable:
-                return
-
-            if deadline is not None and time.monotonic() > deadline:
-                return
-
-            if self.stopped in ready:
-                if os.read(self.stopped, 1):
-                    self.suspend()
-                else:
-                    self.reap()
-
+                self.suspend()
                 # What was ready may not be now: a suspend hands the terminal back and drops input not yet read.
                 continue
 
@@ -424,22 +412,31 @@ class Session:
         write_all(self.stdout, self.output.feed(data))
         return bool(data)
 
-    def drain_stop(self):
-        """Pass on what Claude Code wrote before it stopped, such as the sequences that restore the terminal."""
+    def drain(self, quiet):
+        """Pass on output until none has come for `quiet` seconds, or for DRAIN_LIMIT_S in all."""
         deadline = time.monotonic() + DRAIN_LIMIT_S
-        while time.monotonic() < deadline and select.select([self.master], [], [], STOP_QUIET_S)[0]:
+        while time.monotonic() < deadline and select.select([self.master], [], [], quiet)[0]:
             if not self.read_output():
                 return
 
+    def go_on(self):
+        """Tell hold to go on, if it is still there."""
+        try:
+            os.write(self.says, b"g")
+        except BrokenPipeError:
+            pass
+
     def reap(self):
-        """Wait for Claude Code's end and record its status."""
+        """Let hold end, and record how Claude Code ended."""
+        self.go_on()
         _, self.status = os.waitpid(self.pid, 0)
 
     def suspend(self):
         """Follow Claude Code into a stop: hand the terminal back, stop this launcher too, and on `fg` take the terminal
         again and continue it."""
-        # A kitty command half read stays held, so the rest that comes after fg still ends it and it is wrapped.
-        self.drain_stop()
+        # What Claude Code wrote before it stopped restores the terminal, so it comes before the shell does. A kitty
+        # command half read stays held, so the rest that comes after fg still ends it and it is wrapped.
+        self.drain(STOP_QUIET_S)
         if self.saved is not None:
             termios.tcsetattr(self.stdin, termios.TCSAFLUSH, self.saved)
 
@@ -448,7 +445,7 @@ class Session:
             tty.setraw(self.stdin)
             self.resize()
 
-        os.write(self.resume, b"r")
+        self.go_on()
 
 
 def end_by_signal(status):

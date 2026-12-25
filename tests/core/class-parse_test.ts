@@ -615,3 +615,15 @@ test('A5: a name class or namespace declares may hold a keyword Mermaid reads on
 test('A5: a ::: in a label is text, so an empty { } may follow it', () => {
   assert.equal(P('class A["hello:::there"] {\n}').classes[0].label, 'hello:::there')
 })
+
+test('A5: call is a name right before a line or a colon, and a keyword before a space', () => {
+  assert.equal(P('call-->B').classes[0].id, 'call')
+  assert.equal(P('data-call--> B : x').classes[0].id, 'data-call')
+  assert.equal(P('B --> call: msg').classes[1].id, 'call')
+  assert.equal(P('call: +foo()').classes[0].members.length, 1)
+  for (const body of ['call --> B', 'B --> call', 'B --> call : msg', 'call : +foo()']) {
+    assert.deepEqual(P(body), { reason: 'syntax:2' }, body)
+  }
+
+  assert.equal(P('namespace `my namespace` {\nclass C\n}').namespaces[0].id, 'my namespace')
+})

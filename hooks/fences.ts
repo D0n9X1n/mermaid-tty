@@ -8,11 +8,14 @@
 // interrupt a paragraph; block quotes at the top level; setext headings; and the paragraph or table a line goes on.
 // Where a reply goes beyond that, such as an HTML block, a block quote inside a list item, a quote's lazy line or a
 // line that may or may not be a table's, no later diagram is drawn: the rest of the reply stays prose, as written.
-//
-// A diagram's items are the content columns of the list items it is in, outermost first; left out at the top level.
-export type Segment =
-  | { kind: 'prose'; text: string }
-  | { kind: 'mermaid'; text: string; body: string; items?: readonly number[] }
+export type Segment = { kind: 'prose'; text: string } | { kind: 'mermaid'; text: string; body: string }
+
+// An open list item, by the column its content starts at.
+type Item = { at: number }
+// What a line of the reply is in: its open list items, outermost first, and whether it is a line of a code block.
+type Place = { items: readonly Item[]; code: boolean }
+// A reply split at its fences: the segments, the index of each one's first line, and each line with its place.
+export type Split = { segments: Segment[]; starts: number[]; lines: string[]; places: Place[] }
 
 const LINE_END = /(?:\r\n|\r|\n)$/
 const LINES = /[^\r\n]*(?:\r\n|\r|\n)|[^\r\n]+$/g
@@ -187,54 +190,21 @@ function dedent(body: string, indent: number): string | null {
   return out
 }
 
-// Whether a line, read after its indentation, starts a block that ends a paragraph above it.
-const startsBlock = (content: string): boolean =>
-  fenceAt(content) !== null ||
-  content.startsWith('>') ||
-  HEADING.test(content) ||
-  BREAK.test(content) ||
-  MARKER.test(content) ||
-  htmlStart(content, true) !== null
-
-// Prose that follows a drawn diagram, as a document of its own: each line that goes on with one of the list items the
-// diagram is in loses that item's indentation. Drawn apart from its list, the line would otherwise be indented enough
-// to read as code. A line indented less leaves the items it is outside of, unless it goes on, lazily, with the
-// paragraph above it; past the last item, lines stay as they are.
-export function leaveItems(prose: string, items: readonly number[]): string {
-  const open = [...items]
-  // Whether the line above was paragraph text (not indented code, a heading or its underline), and the fence that is
-  // open.
-  let para = false
-  let fence: RegExpExecArray | null = null
+// Segment k's text, drawn apart from the list items that the diagram in segment drawn, before it, is in: each line that
+// is still in one of them loses that item's indentation. Apart from its list, it would otherwise be indented enough to
+// read as code. Any other line stays as written. A tab in the indentation becomes the columns it spans, but in a code
+// block it is content.
+export function apartFrom(split: Split, drawn: number, k: number): string {
+  const home = split.places[split.starts[drawn]!]!.items
+  const end = split.starts[k + 1] ?? split.lines.length
   let out = ''
-  for (const line of prose.match(LINES) ?? []) {
-    const text = line.replace(LINE_END, '')
-    const content = text.replace(/^[ \t]*/, '')
-    if (content !== '' && !(para && !startsBlock(content))) {
-      while (open.length > 0 && indentColumns(text) < open.at(-1)!) {
-        open.pop()
-        fence = null
-      }
-    }
-
-    const base = open.at(-1) ?? 0
-    const code: boolean = !para && indentColumns(text) - base >= 4
-    out += stripColumns(line, base)
-    if (fence) {
-      const m = CLOSER.exec(content)
-      fence = m && m[1]![0] === fence[1]![0] && m[1]!.length >= fence[1]!.length ? null : fence
-      para = false
-      continue
-    }
-
-    fence = code ? null : fenceAt(content)
-    para =
-      content !== '' &&
-      !code &&
-      !fence &&
-      !HEADING.test(content) &&
-      !BREAK.test(content) &&
-      !(para && UNDERLINE.test(content))
+  for (let i = split.starts[k]!; i < end; i++) {
+    const line = split.lines[i]!
+    const { items, code } = split.places[i]!
+    const shared = items.findLast((item, d) => item === home[d])?.at ?? 0
+    const kept = indentColumns(line) - shared
+    out +=
+      code || shared === 0 || kept < 0 ? stripColumns(line, shared) : ' '.repeat(kept) + line.replace(/^[ \t]*/, '')
   }
 
   return out
@@ -244,6 +214,7 @@ type Open = {
   ch: string
   len: number
   at: number
+  line: number
   bodyAt: number
   // drawn when closed: a mermaid fence indented at most three spaces, not on a list item's own line, where the bullet
   // or number shares its line and a drawing would drop it
@@ -255,12 +226,16 @@ type Open = {
   base: number
 }
 
-export function splitFences(reply: string): Segment[] {
+export const splitFences = (reply: string): Segment[] => split(reply).segments
+
+export function split(reply: string): Split {
   const out: Segment[] = []
   const lines = reply.match(LINES) ?? []
-  // The content column of each open list item, innermost last.
-  const items: number[] = []
-  const base = () => items.at(-1) ?? 0
+  const starts: number[] = []
+  const places: Place[] = []
+  // The open list items, innermost last.
+  const items: Item[] = []
+  const base = () => items.at(-1)?.at ?? 0
   // The innermost container's last line was paragraph text, which a lazy line may go on and an ordered item numbered
   // other than 1 may not interrupt.
   let para = false
@@ -275,9 +250,20 @@ export function splitFences(reply: string): Segment[] {
   let fresh = false
   let from = 0
   let pos = 0
+  // The index of the line at from.
+  let first = 0
   let open: Open | null = null
-  let stop = false
-  for (let i = 0; i < lines.length && !stop; ) {
+  // Records the place of the last line read; a line that ends an item is read again, and has none until then.
+  const place = (read: number, code: boolean) => {
+    if (places.length < read) {
+      places.push({ items: [...items], code })
+    }
+  }
+  let i = 0
+  let code = false
+  while (i < lines.length) {
+    place(i, code)
+    code = open !== null
     const line = lines[i]!
     const t = line.replace(LINE_END, '')
     const next = pos + line.length
@@ -299,16 +285,14 @@ export function splitFences(reply: string): Segment[] {
         const body = open.mermaid ? dedent(reply.slice(open.bodyAt, pos).replace(LINE_END, ''), open.indent) : null
         if (body !== null) {
           if (open.at > from) {
+            starts.push(first)
             out.push({ kind: 'prose', text: reply.slice(from, open.at) })
           }
 
-          out.push({
-            kind: 'mermaid',
-            text: reply.slice(open.at, next),
-            body,
-            ...(items.length > 0 ? { items: [...items] } : {}),
-          })
+          starts.push(open.line)
+          out.push({ kind: 'mermaid', text: reply.slice(open.at, next), body })
           from = next
+          first = i + 1
         }
 
         open = null
@@ -373,7 +357,7 @@ export function splitFences(reply: string): Segment[] {
     }
 
     if (!blank && col < base()) {
-      const rel = col - (items.findLast((b) => b <= col) ?? 0)
+      const rel = col - (items.findLast((item) => item.at <= col)?.at ?? 0)
       const starts =
         rel <= 3 &&
         (fenceAt(content) !== null ||
@@ -419,6 +403,7 @@ export function splitFences(reply: string): Segment[] {
         ch: fence[1]![0]!,
         len: fence[1]!.length,
         at: pos,
+        line: i,
         bodyAt: next,
         mermaid: isMermaid(fence[2]!) && col <= 3 && spaces,
         indent: col,
@@ -461,14 +446,23 @@ export function splitFences(reply: string): Segment[] {
         const gap: number = advance(m[2] ?? '', start) - start
         wide = isBlank(first) || gap > 4
         at = wide ? start + 1 : start + gap
-        items.push(at)
+        items.push({ at })
         m = wide || BREAK.test(first) ? null : MARKER.exec(first)
       }
 
       fresh = isBlank(first)
       const own = wide ? null : fenceAt(first)
       if (own) {
-        open = { ch: own[1]![0]!, len: own[1]!.length, at: pos, bodyAt: next, mermaid: false, indent: 0, base: at }
+        open = {
+          ch: own[1]![0]!,
+          len: own[1]!.length,
+          at: pos,
+          line: i,
+          bodyAt: next,
+          mermaid: false,
+          indent: 0,
+          base: at,
+        }
         para = false
       } else if (!wide && (first.startsWith('>') || htmlStart(first, false) !== null)) {
         break
@@ -486,9 +480,21 @@ export function splitFences(reply: string): Segment[] {
     i++
   }
 
+  // Past the line this scanner stops at, a line indented less than an item is taken to end it.
+  place(i, code)
+  for (; i < lines.length; i++) {
+    const text = lines[i]!.replace(LINE_END, '')
+    while (!isBlank(text) && indentColumns(text) < base()) {
+      items.pop()
+    }
+
+    places.push({ items: [...items], code: false })
+  }
+
   if (from < reply.length) {
+    starts.push(first)
     out.push({ kind: 'prose', text: reply.slice(from) })
   }
 
-  return out
+  return { segments: out, starts, lines, places }
 }

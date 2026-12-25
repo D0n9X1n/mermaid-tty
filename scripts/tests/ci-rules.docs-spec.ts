@@ -138,6 +138,9 @@ test('a step switched off, or whose failure is ignored, covers nothing; a condit
   assert.equal(ids('', "        if: runner.os == 'Solaris'\n"), '')
   // The job runs on Ubuntu alone.
   assert.equal(ids('', "        if: runner.os == 'Windows'\n"), '')
+  // A matrix that excludes legs may exclude the one the step is for.
+  const linux = "        if: runner.os == 'Linux'\n"
+  assert.equal(ids('    strategy:\n      matrix:\n        exclude: [{ os: ubuntu-latest }]\n', linux), '')
   assert.equal(ids('', '        if: false\n'), '')
   assert.equal(ids('', "        if: github.event_name == 'push'\n"), '')
   assert.equal(ids('', '        continue-on-error: true\n'), '')

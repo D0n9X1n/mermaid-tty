@@ -269,7 +269,13 @@ const counts = (x: Step | Job, job: Job) => {
   }
 
   const image = IMAGES[/^runner\.os == '(\w+)'$/.exec(String(when))?.[1] ?? '']
-  const systems = job['runs-on'] === '${{ matrix.os }}' ? (job.strategy?.matrix?.os ?? []) : [job['runs-on']]
+  const { os = [], exclude } = (job.strategy?.matrix ?? {}) as { os?: string[]; exclude?: unknown }
+  if (exclude !== undefined) {
+    // A matrix that leaves some legs out may leave this system's out.
+    return false
+  }
+
+  const systems = job['runs-on'] === '${{ matrix.os }}' ? os : [job['runs-on']]
   return image !== undefined && systems.some((os) => typeof os === 'string' && os.startsWith(image))
 }
 // The ids of the steps that can cover a check. Coverage must never silently accept IDs extracted from unreadable YAML

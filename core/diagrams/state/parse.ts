@@ -51,10 +51,12 @@ const ROOT_ONLY = re(
 // An accDescr {…} block's opener; its text runs to its first }, which must end its line.
 const ACC_BLOCK = re(String.raw`accDescr\s*\{(.*)`)
 // A keyword of Mermaid's lexer where a token starts, in any case: state, note and the like before a space or the line's
-// end; click and href as whole words; accTitle and accDescr before a : or {. A line that starts with one but reads as
+// end, and accTitle and accDescr before a : or {. At the root, more are: scale and the header, before a space, and
+// click, href and default as whole words; in a composite those are states. A line that starts with one but reads as
 // none of its statements fails, and so does a transition to one.
-const KEYWORD =
-  /^(?:(?:state|stateDiagram|stateDiagram-v2|note|scale|class|classDef|style)(?:\s|$)|(?:click|href)(?!\w)|hide empty description(?!\w)|acctitle\s*:|accdescr\s*[:{])/i
+const KEYWORD = /^(?:(?:state|note|class|classDef|style)(?:\s|$)|acctitle\s*:|accdescr\s*[:{])/i
+const ROOT_KEYWORD =
+  /^(?:(?:scale|stateDiagram|stateDiagram-v2)(?:\s|$)|(?:click|href|default)(?!\w)|hide empty description(?!\w))/i
 // A transition: from --> to, and an optional : label.
 const EDGE = re(String.raw`${END}\s*-->\s*${END}(?:\s*:(.*))?`)
 // A bare id, which declares a state.
@@ -232,7 +234,7 @@ function read(src: Source): { stmts: Stmt[]; composites: Map<string, string> } |
 // where default is a keyword too.
 function statement(t: string, n: number, root: boolean): Stmt | null {
   let m: RegExpExecArray | null
-  const reserved = (s: string) => KEYWORD.test(s) || (root && /^default(?!\w)/i.test(s))
+  const reserved = (s: string) => KEYWORD.test(s) || (root && ROOT_KEYWORD.test(s))
   if (t === '}') {
     return { n, kind: 'close' }
   }

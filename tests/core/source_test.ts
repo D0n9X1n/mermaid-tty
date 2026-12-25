@@ -535,6 +535,8 @@ test('A5.errors: a line that is only %% falls back where Mermaid reads it, and i
     '%%\ngraph LR\nA',
     'erDiagram\n%%\nA',
     'classDiagram\nclass A {\n  %%\n}',
+    'classDiagram\nnamespace S {\n%%\nclass A\n}',
+    'classDiagram\nnamespace S {\nclass A {\n+x\n}\n%%\n}',
     '%%\ngantt\nA :1d',
     '%%\njourney\na: 3: Me',
     '%%\ntimeline\n2001 : a',
@@ -546,7 +548,7 @@ test('A5.errors: a line that is only %% falls back where Mermaid reads it, and i
     'sequenceDiagram\n%%\nA->>B: x',
     '%%\nstateDiagram-v2\nA',
     'gantt\n%%\nA :1d',
-    'classDiagram\n%%\nA --> B',
+    'classDiagram\n%%\nA --> B\n%%',
     'flowchart LR\n%% \nA',
   ]) {
     assert.equal((readSource(s) as Source).lines.length, 1, s)

@@ -847,6 +847,12 @@ test('A5.errors: a styling statement in no form Mermaid takes falls back; each f
     'classDef hot',
     'click A',
     'click A foo bar',
+    'click A href',
+    'click A ""',
+    'style A fill:red,,stroke:blue',
+    'style A fill:default',
+    'classDef x font-family:"Roboto"',
+    'linkStyle 0 interpolate',
   ]) {
     assert.deepEqual(LR(`A --> B --> C\n${s}`), { reason: 'syntax:3' }, s)
   }
@@ -861,6 +867,11 @@ test('A5.errors: a styling statement in no form Mermaid takes falls back; each f
     'click A href "u"',
     'click A call cb(1) "tip"',
     'click A cb "tip"',
+    'click A show-details "tip"',
+    'click A call showDetails (1) "tip"',
+    'click A call do-something("x")',
+    'style A stroke-dasharray:5\\,5,stroke-width:2px',
+    'linkStyle 0 interpolate step-after',
   ]) {
     assert.equal(LR(`A --> B --> C\n${s}`).reason, undefined, s)
   }

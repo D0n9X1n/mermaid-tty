@@ -135,7 +135,10 @@ export function parseFlowchart(src: Source): Graph | Fail {
   const g = graph(dir, src.title, st)
   // Mermaid names a subgraph titled with several words subGraph0, subGraph1 and so on, as each closes, and a node of
   // that name is the subgraph.
-  if (g.clusters.some((c) => c.id.startsWith(UNNAMED)) && g.nodes.some((n) => /^subGraph\d+$/.test(n.id))) {
+  if (
+    g.clusters.some((c) => c.id.startsWith(UNNAMED)) &&
+    [...g.nodes, ...g.clusters].some((x) => /^subGraph\d+$/.test(x.id))
+  ) {
     return fail('id-collision')
   }
 
@@ -287,24 +290,37 @@ function directiveMisread(s: string, tail: string): boolean {
   )
 }
 
-// A styling statement whole, in the forms Mermaid's grammar takes: style and classDef need a style, which holds no
-// bracket; linkStyle needs an edge list with no space in it, or default, then a style or a curve; click needs a link or
-// a callback. class is read by directiveMisread.
-const STYLES = String.raw`[^\s,()[\]{}|<>](?:[^()[\]{}|<>]*[^\s,()[\]{}|<>])?`
-const STRING_ARG = '"[^"]*"'
-const LINK_ARGS = String.raw`${STRING_ARG}(?:\s+${STRING_ARG})?(?:\s+_(?:self|blank|parent|top))?`
-const CALLBACK = String.raw`call\s+[\w.]+\([^)]*\)(?:\s+${STRING_ARG})?|[\w.]+(?:\s+${STRING_ARG})?`
+// A styling statement whole, in the forms Mermaid's grammar takes. style and classDef need styles: property: value
+// pairs with commas between, a comma in a value written \\,. linkStyle needs edge numbers with no space between, or
+// default, then a curve, styles or both. click needs one space, an id, then a link or a callback. class is read by
+// directiveMisread. WORDS are its lexer's keywords, which no value and no callback can be.
+const WORDS =
+  'default|linkStyle|interpolate|classDef|class|click|href|graph|flowchart|flowchart-elk|swimlane-beta|subgraph|end|call|v' +
+  '|_self|_blank|_parent|_top'
+const VALUE = String.raw`(?:[\w #.%+!?'&*/:]|\\,|-(?![-.>]))*`
+const STYLES = String.raw`-?[A-Za-z][\w-]*\s*:${VALUE}(?:,\s*-?[A-Za-z][\w-]*\s*:${VALUE})*`
+const TIP = String.raw`(?:\s+"[^"]+")?`
+const LINK = String.raw`(?:href\s*)?"[^"]+"${TIP}(?:\s+_(?:self|blank|parent|top))?`
+const CALLBACK = String.raw`call\s+[^(\s"][^("]*\([^()]*\)${TIP}|(?!(?:${WORDS})(?![\w-]))[^\s"()]+(?:\s*"[^"]+")?`
 const DIRECTIVE_FORM = new RegExp(
   String.raw`^(?:(?:style|classDef)\s+\S+\s+${STYLES}|class\s.*` +
-    String.raw`|linkStyle\s+(default|(?:0|[1-9]\d*)(?:,(?:0|[1-9]\d*))*)\s+${STYLES}` +
-    String.raw`|click\s+\S+\s+(?:(?:href\s+)?${LINK_ARGS}|${CALLBACK}))$`,
+    String.raw`|linkStyle\s+(default|(?:0|[1-9]\d*)(?:,(?:0|[1-9]\d*))*)\s+` +
+    String.raw`(?:interpolate\s+[A-Za-z][\w-]*(?:(?:\s+|,)${STYLES})?|${STYLES})` +
+    String.raw`|click\s\S+\s+(?:${LINK}|${CALLBACK}))$`,
 )
+// A word in styles that Mermaid's lexer reads as a keyword, so a value such as fill:default is none.
+const STYLE_KEYWORD = new RegExp(String.raw`[\s,:](?:${WORDS})(?![\w-])`)
 
 // Whether a styling statement is in none of those forms, or is a linkStyle for an edge no statement before it has
 // declared, on which Mermaid throws.
 function directiveBad(s: string, st: State): boolean {
   const m = DIRECTIVE_FORM.exec(s)
   const list = m?.[1]
+  const styles = /^(?:style|classDef|linkStyle)\s+\S+\s+(?:interpolate\s)?(.*)$/.exec(s)?.[1]
+  if (styles !== undefined && STYLE_KEYWORD.test(` ${styles}`)) {
+    return true
+  }
+
   return !m || (list !== undefined && list !== 'default' && list.split(',').some((k) => Number(k) >= st.edges.length))
 }
 
