@@ -7,9 +7,9 @@ const SHA = 'a'.repeat(40)
 const NODE = `      - uses: actions/setup-node@${SHA} # v7.1.0\n        with:\n          node-version: 24\n`
 const VERS =
   "on:\n  schedule:\n    - cron: '41 */4 * * *'\n  workflow_dispatch:\n    inputs:\n      version:\n        required: false\n\npermissions:\n  contents: read\n  actions: read\n\njobs:\n" +
-  '  list:\n    outputs:\n      versions: ${{ steps.untested.outputs.versions }}\n    steps:\n      - id: untested\n        run: |\n          gh api "repos/r/actions/artifacts" > b\n          versions="$(node scripts/cc-versions.ts list a b)"\n' +
-  '  a9:\n    needs: list\n    strategy:\n      fail-fast: false\n      matrix:\n        os: [ubuntu-latest, macos-latest, windows-latest]\n' +
-  '        version: ${{ fromJSON(needs.list.outputs.versions) }}\n    runs-on: ${{ matrix.os }}\n    steps:\n' +
+  '  list:\n    outputs:\n      legs: ${{ steps.untested.outputs.legs }}\n    steps:\n      - id: untested\n        run: |\n          gh api "repos/r/actions/artifacts" > b\n          legs="$(node scripts/cc-versions.ts list a b)"\n' +
+  '  a9:\n    needs: list\n    strategy:\n      fail-fast: false\n      matrix:\n' +
+  '        include: ${{ fromJSON(needs.list.outputs.legs) }}\n    runs-on: ${{ matrix.os }}\n    steps:\n' +
   NODE +
   '      - run: npm install -g "@anthropic-ai/claude-code@${{ matrix.version }}"\n      - id: a9-version\n        run: node scripts/e2e/run.ts --claude-version "${{ matrix.version }}"\n' +
   `      - if: always()\n        uses: actions/upload-artifact@${SHA} # v7.0.2\n        with:\n          name: \${{ github.event_name == 'schedule' && 'leg' || 'retry' }}-\${{ matrix.version }}-\${{ matrix.os }}\n`
@@ -24,14 +24,14 @@ test('the version workflow passes, and each clause is required', () => {
     ['  actions: read\n', '', 'actions: read'],
     ['repos/r/actions/artifacts', 'repos/r/branches', 'artifact names'],
     ['      - if: always()\n        uses: actions/upload', '      - uses: actions/upload', 'a result per leg'],
-    ['${{ fromJSON(needs.list.outputs.versions) }}', '[2.1.308]', 'a version per leg'],
+    ['${{ fromJSON(needs.list.outputs.legs) }}', '[{ os: ubuntu-latest, version: 2.1.308 }]', 'the listed legs'],
     ['"@anthropic-ai/claude-code@${{ matrix.version }}"', '@anthropic-ai/claude-code@latest', 'that version from npm'],
     [
       '  a9:\n    needs: list\n',
       '  a9:\n    needs: list\n    permissions:\n      contents: write\n',
       'writes nothing to the repo',
     ],
-    ['scripts/cc-versions.ts list a b', 'scripts/other.ts list a b', 'untested-version list'],
+    ['scripts/cc-versions.ts list a b', 'scripts/other.ts list a b', 'untested-leg list'],
   ]) {
     assert.ok(
       versionsErrors(VERS.replace(from, () => to)).some((e) => e.includes(want)),
