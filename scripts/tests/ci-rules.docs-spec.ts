@@ -114,6 +114,17 @@ test('step ids come from real step keys, not comments, job ids or shell content'
   )
   assert.throws(() => stepIds('jobs: [broken'), /unreadable/)
 })
+test('a step switched off, or whose failure is ignored, covers nothing; a condition on the OS alone still does', () => {
+  const ids = (job: string, step: string) =>
+    [...stepIds(`jobs:\n  x:\n${job}    steps:\n      - id: gate\n${step}        run: node x.ts\n`)].join()
+  assert.equal(ids('', ''), 'gate')
+  assert.equal(ids('', "        if: runner.os == 'Linux'\n"), 'gate')
+  assert.equal(ids('', '        if: false\n'), '')
+  assert.equal(ids('', "        if: github.event_name == 'push'\n"), '')
+  assert.equal(ids('', '        continue-on-error: true\n'), '')
+  assert.equal(ids('    if: false\n', ''), '')
+  assert.equal(ids('    continue-on-error: true\n', ''), '')
+})
 const root = new URL('../../', import.meta.url)
 const read = (path: string) => readFileSync(new URL(path, root), 'utf8')
 test('real workflows pass CI and release rules', () => {

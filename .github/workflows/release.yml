@@ -48,8 +48,11 @@ jobs:
         run: |
           git clone --depth 1 "https://github.com/${GITHUB_REPOSITORY}.wiki.git" "$RUNNER_TEMP/wiki"
           diff -r --exclude=.git wiki "$RUNNER_TEMP/wiki"
+      # A re-run after a later step failed finds the release already there, and goes on to verify it.
       - id: release-publish
-        run: gh release create "$GITHUB_REF_NAME" --verify-tag --title "mermaid-tty $GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/release-notes.md"
+        run: |
+          gh release view "$GITHUB_REF_NAME" --json url -q .url ||
+            gh release create "$GITHUB_REF_NAME" --verify-tag --title "mermaid-tty $GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/release-notes.md"
       - id: release-notes-published
         run: gh release view "$GITHUB_REF_NAME" --json body -q .body | node scripts/check-release.ts notes -
       - id: release-install

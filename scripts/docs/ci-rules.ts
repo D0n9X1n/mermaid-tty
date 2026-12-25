@@ -32,8 +32,8 @@ const hasRun = (job: Job, command: string | RegExp) =>
 // Whether s uses actions/<name> pinned to a full commit SHA: a tag or branch could move under the workflow.
 const action = (s: Step, name: string) => new RegExp(`^actions/${name}@[0-9a-f]{40}$`).test(s?.uses ?? '')
 // The rules every cross-platform job meets: each of the three OSes runs to the end even when another fails, on Node 24
-// from the pinned setup action, with an exact Claude Code version from npm. The versions job takes all but the last, as
-// it installs the version under test.
+// from the pinned setup action, with an exact Claude Code version from npm. The versions job leaves out the OS list and
+// the version, as both come from the legs under test (scripts/lib/cc-versions.ts).
 const MATRIX: [string, (j: Job) => unknown][] = [
   ['fail-fast: false', (j) => j.strategy?.['fail-fast'] === false],
   [
@@ -203,7 +203,7 @@ export function versionsErrors(yml: string): string[] {
   const { errors, value } = readWorkflow('claude-code-versions.yml', yml)
   const w = value as any
   const list: Job = w?.jobs?.list ?? {}
-  const a9: Job & { strategy?: { matrix?: { version?: unknown } } } = w?.jobs?.a9 ?? {}
+  const a9: Job & { strategy?: { matrix?: { include?: unknown } } } = w?.jobs?.a9 ?? {}
   const writers = Object.entries<any>(w?.jobs ?? {}).filter(([, j]) => j?.permissions?.contents === 'write')
   return [
     ...errors,
@@ -222,11 +222,14 @@ export function versionsErrors(yml: string): string[] {
     ]),
     ...need('claude-code-versions.yml list job', list, [
       ['tested versions from the artifact names', (j) => hasRun(j, /actions\/artifacts/)],
-      ['untested-version list', (j) => hasRun(j, /^versions="\$\(node scripts\/cc-versions\.ts list /m)],
+      ['untested-leg list', (j) => hasRun(j, /^legs="\$\(node scripts\/cc-versions\.ts list /m)],
     ]),
     ...need('claude-code-versions.yml a9 job', a9, [
-      ...MATRIX.slice(0, 4),
-      ['a version per leg', (j) => j.strategy.matrix.version === '${{ fromJSON(needs.list.outputs.versions) }}'],
+      ...MATRIX.filter(([rule]) => !['3-OS matrix', 'pinned Claude Code from npm'].includes(rule)),
+      [
+        'the listed legs, each an OS and a version',
+        (j) => JSON.stringify(j.strategy.matrix) === '{"include":"${{ fromJSON(needs.list.outputs.legs) }}"}',
+      ],
       ['that version from npm', (j) => hasRun(j, 'npm install -g "@anthropic-ai/claude-code@${{ matrix.version }}"')],
       [
         'A9 per version',
@@ -250,7 +253,14 @@ export function versionsErrors(yml: string): string[] {
     ...(w?.jobs?.record ? ['claude-code-versions.yml: a record job; the leg artifacts are the record'] : []),
   ]
 }
-// Coverage must never silently accept IDs extracted from unreadable YAML or a shell script.
+// Whether a job or step always runs, on the systems it is for, and fails its run when it fails: no continue-on-error,
+// and no condition but the runner's OS.
+const counts = (x: Step | Job) => {
+  const { if: when, 'continue-on-error': ignored } = x as { if?: unknown; 'continue-on-error'?: unknown }
+  return ignored === undefined && (when === undefined || /^runner\.os == '\w+'$/.test(String(when)))
+}
+// The ids of the steps that can cover a check. Coverage must never silently accept IDs extracted from unreadable YAML
+// or a shell script, nor a step that is switched off or whose failure is ignored.
 export function stepIds(...ymls: string[]): Set<string> {
   return new Set(
     ymls.flatMap((yml) => {
@@ -259,7 +269,10 @@ export function stepIds(...ymls: string[]): Set<string> {
         throw new Error(unreadable.join('\n'))
       }
 
-      return jobs(value).flatMap((j) => steps(j).flatMap((s) => (typeof s.id === 'string' ? [s.id] : [])))
+      return jobs(value)
+        .filter(counts)
+        .flatMap((j) => steps(j).filter(counts))
+        .flatMap((s) => (typeof s.id === 'string' ? [s.id] : []))
     }),
   )
 }

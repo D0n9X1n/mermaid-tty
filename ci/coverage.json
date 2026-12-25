@@ -45,24 +45,44 @@
     "check"
   ],
   "VR.tangled": "check",
-  "B1": "check",
-  "B1.docs-check": "check",
-  "B2": "check",
-  "B2.per-paragraph": "check",
+  "B1": [
+    "docs",
+    "docs-tests"
+  ],
+  "B1.docs-check": "docs",
+  "B2": [
+    "wiki",
+    "wiki-publish-test"
+  ],
+  "B2.per-paragraph": [
+    "wiki",
+    "wiki-publish-test"
+  ],
   "B3": [
-    "check",
+    "wiki-publish-test",
+    "docs",
+    "docs-tests",
     "release-wiki-run",
     "release-wiki"
   ],
-  "B3.publish-test": "check",
-  "B3.workflow-check": "check",
+  "B3.publish-test": "wiki-publish-test",
+  "B3.workflow-check": [
+    "docs",
+    "docs-tests"
+  ],
   "B3.release": [
     "release-wiki-run",
     "release-wiki"
   ],
-  "B4": "check",
+  "B4": [
+    "docs",
+    "docs-tests",
+    "node-tests"
+  ],
   "B5": [
-    "check",
+    "local-install-test",
+    "docs",
+    "docs-tests",
     "release-notes-test",
     "release-tag",
     "release-notes",
@@ -70,7 +90,7 @@
     "release-install",
     "release-e2e"
   ],
-  "B5.every-pr": "check",
+  "B5.every-pr": "local-install-test",
   "B5.release": [
     "release-notes-test",
     "release-tag",
@@ -79,7 +99,16 @@
     "release-install",
     "release-e2e"
   ],
-  "B6": "check",
-  "B7": "check",
-  "B7.check-ids": "check"
+  "B6": [
+    "docs",
+    "docs-tests"
+  ],
+  "B7": [
+    "ci-coverage",
+    "node-tests"
+  ],
+  "B7.check-ids": [
+    "ci-coverage",
+    "node-tests"
+  ]
 }
