@@ -14,7 +14,7 @@ const OS3 =
 const CI =
   'on:\n  pull_request:\n  push:\npermissions:\n  contents: read\nconcurrency:\n  group: ci-${{ github.ref }}\n  cancel-in-progress: true\njobs:\n' +
   `  check:\n${OS3}${PIN('checkout', 'v7.0.1')}${NODE}${CLAUDE}      - id: style-tooling\n        run: npm ci --prefix scripts/style\n      - id: style\n        run: node scripts/style/run.ts\n      - id: check\n        shell: bash\n        run: bash scripts/check.sh\n        env:\n          GH_TOKEN: \${{ github.token }}\n` +
-  `  e2e:\n${OS3}${PIN('checkout', 'v7.0.1')}${NODE}${CLAUDE}      - if: runner.os == 'Linux'\n        run: sudo apt-get update && sudo apt-get install -y tmux\n      - if: runner.os == 'macOS'\n        run: brew install tmux\n      - id: e2e-tooling\n        run: npm ci --prefix scripts/e2e\n      - id: e2e\n        env:\n          LC_ALL: \${{ runner.os == 'Linux' && 'C.UTF-8' || '' }}\n        run: node scripts/e2e/run.ts --claude-version 2.1.326 --scenario all\n      - run: node scripts/typecheck.ts --hooks\n` +
+  `  e2e:\n${OS3}${PIN('checkout', 'v7.0.1')}${NODE}${CLAUDE}      - if: runner.os == 'Linux'\n        run: sudo apt-get update && sudo apt-get install -y tmux\n      - if: runner.os == 'macOS'\n        run: brew install tmux\n      - id: e2e-tooling\n        run: npm ci --prefix scripts/e2e\n      - id: e2e\n        env:\n          LC_ALL: \${{ runner.os == 'Linux' && 'C.UTF-8' || '' }}\n        run: node scripts/e2e/run.ts --claude-version 2.1.326 --scenario all\n      - id: typecheck-hooks\n        run: node scripts/typecheck.ts --hooks\n` +
   `  gallery:\n    runs-on: ubuntu-latest\n    steps:\n      - id: gallery\n        run: node scripts/render-gallery.ts gallery\n${PIN('upload-artifact', 'v7.0.2')}`
 const REL =
   "on:\n  push:\n    tags: ['v*']\npermissions:\n  contents: read\njobs:\n  release:\n    permissions:\n      contents: write\n      actions: read\n    steps:\n" +
@@ -110,7 +110,10 @@ for (const [rule, base, from, to, want] of cases) {
 }
 
 test('step ids come from real step keys, not comments, job ids or shell content', () => {
-  assert.deepEqual([...stepIds(CI)], ['style-tooling', 'style', 'check', 'e2e-tooling', 'e2e', 'gallery'])
+  assert.deepEqual(
+    [...stepIds(CI)],
+    ['style-tooling', 'style', 'check', 'e2e-tooling', 'e2e', 'typecheck-hooks', 'gallery'],
+  )
   assert.deepEqual(
     [
       ...stepIds(
