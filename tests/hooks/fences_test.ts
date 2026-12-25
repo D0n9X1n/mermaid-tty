@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { splitFences, type Segment } from '../../hooks/fences.ts'
+import { leaveItems, splitFences, type Segment } from '../../hooks/fences.ts'
 
 const F = '```mermaid\nflowchart TD\nA-->B\n```\n'
 const CR = 'Hi\r\n```mermaid\r\nflowchart TD\r\nA-->B\r\n```\r\nBye'
@@ -442,5 +442,30 @@ test('a line of inline HTML read as an HTML block never hides the fence that fol
       [],
       JSON.stringify(r),
     )
+  }
+})
+
+test("a diagram in a list names its items' content columns, outermost first; one at the top level names none", () => {
+  const items = (reply: string) => splitFences(reply).flatMap((s) => (s.kind === 'mermaid' ? [s.items] : []))
+  assert.deepEqual(items('```mermaid\nA\n```\n'), [undefined])
+  assert.deepEqual(items('1. a\n\n   ```mermaid\n   A\n   ```\n'), [[3]])
+  assert.deepEqual(items('- a\n  - b\n\n   ```mermaid\n   A\n   ```\n'), [[2]])
+})
+
+test('text after a diagram in a list item loses the indentation of the items it goes on with, and no more', () => {
+  for (const [items, prose, want] of [
+    // The item's own text and its nested list.
+    [[3], '\n   text\n\n     - nested\n', '\ntext\n\n  - nested\n'],
+    // The next item, and all after it, stay as written.
+    [[3], '\n   text\n2. next\n\n   more\n', '\ntext\n2. next\n\n   more\n'],
+    // A line in the outer item only, then text in that item.
+    [[3, 6], '\n      inner\n    - c\n   outer\n', '\ninner\n - c\nouter\n'],
+    // A code block keeps its own indentation; line ends and blank lines are kept.
+    [[2], '  ```js\r\n    f()\r\n\r\n  ```\r\n', '```js\r\n  f()\r\n\r\n```\r\n'],
+    // A tab counts to the next multiple of four.
+    [[2], '\ttext', '  text'],
+    [[], '     code\n', '     code\n'],
+  ] as const) {
+    assert.equal(leaveItems(prose, items), want, JSON.stringify(prose))
   }
 })

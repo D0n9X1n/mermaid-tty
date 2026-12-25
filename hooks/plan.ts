@@ -2,7 +2,7 @@
 // so node --test can import it.
 import { isFail } from '../core/fail.ts'
 import { createRenderer, type Rows } from '../core/render.ts'
-import { splitFences } from './fences.ts'
+import { leaveItems, splitFences } from './fences.ts'
 import {
   COMPACT,
   createPictures,
@@ -153,6 +153,8 @@ async function planReply(
       : null
   const shown = look ? await readSize(size) : 'full'
   const parts: ({ prose: string } | { rows: Rows } | { picture: Picture })[] = []
+  // The list items each drawn part is in, by the part's index: the prose after it is drawn apart from them.
+  const items = new Map<number, readonly number[]>()
   for (const s of segments) {
     let picture: Picture | undefined
     if (s.kind === 'mermaid' && look) {
@@ -165,6 +167,10 @@ async function planReply(
       s.kind === 'mermaid' && !picture
         ? renderer.render(s.body, { columns, theme, crossings: colored }, (f) => log(f.reason))
         : null
+    if (s.kind === 'mermaid' && (picture || (r && !isFail(r)))) {
+      items.set(parts.length, s.items ?? [])
+    }
+
     if (picture) {
       parts.push({ picture: sized(picture, shown, columns) })
     } else if (r && !isFail(r)) {
@@ -179,8 +185,14 @@ async function planReply(
     }
   }
 
-  if (!parts.some((p) => !('prose' in p))) {
+  if (items.size === 0) {
     return null
+  }
+
+  for (const [i, p] of parts.entries()) {
+    if ('prose' in p) {
+      p.prose = leaveItems(p.prose, items.get(i - 1) ?? [])
+    }
   }
 
   if (!fitsDrawing(parts, around)) {

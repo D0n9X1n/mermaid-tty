@@ -8,7 +8,11 @@
 // interrupt a paragraph; block quotes at the top level; setext headings; and the paragraph or table a line goes on.
 // Where a reply goes beyond that, such as an HTML block, a block quote inside a list item, a quote's lazy line or a
 // line that may or may not be a table's, no later diagram is drawn: the rest of the reply stays prose, as written.
-export type Segment = { kind: 'prose'; text: string } | { kind: 'mermaid'; text: string; body: string }
+//
+// A diagram's items are the content columns of the list items it is in, outermost first; left out at the top level.
+export type Segment =
+  | { kind: 'prose'; text: string }
+  | { kind: 'mermaid'; text: string; body: string; items?: readonly number[] }
 
 const LINE_END = /(?:\r\n|\r|\n)$/
 const LINES = /[^\r\n]*(?:\r\n|\r|\n)|[^\r\n]+$/g
@@ -183,6 +187,24 @@ function dedent(body: string, indent: number): string | null {
   return out
 }
 
+// Prose that follows a drawn diagram, as a document of its own: each line that goes on with one of the list items the
+// diagram is in loses that item's indentation. Drawn apart from its list, the line would otherwise be indented enough
+// to read as code. A line indented less leaves the items it is outside of; past the last one, lines stay as they are.
+export function leaveItems(prose: string, items: readonly number[]): string {
+  const open = [...items]
+  let out = ''
+  for (const line of prose.match(LINES) ?? []) {
+    const text = line.replace(LINE_END, '')
+    while (!isBlank(text) && open.length > 0 && indentColumns(text) < open.at(-1)!) {
+      open.pop()
+    }
+
+    out += stripColumns(line, open.at(-1) ?? 0)
+  }
+
+  return out
+}
+
 type Open = {
   ch: string
   len: number
@@ -245,7 +267,12 @@ export function splitFences(reply: string): Segment[] {
             out.push({ kind: 'prose', text: reply.slice(from, open.at) })
           }
 
-          out.push({ kind: 'mermaid', text: reply.slice(open.at, next), body })
+          out.push({
+            kind: 'mermaid',
+            text: reply.slice(open.at, next),
+            body,
+            ...(items.length > 0 ? { items: [...items] } : {}),
+          })
           from = next
         }
 

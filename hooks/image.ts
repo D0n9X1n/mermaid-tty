@@ -33,7 +33,10 @@ export type Pictures = {
   // Set when the session ends: no render starts after, and one that finds it set on its new dir removes the dir.
   closed: boolean
   tail: Promise<void>
+  // Set when a render of the batch now running made a picture, or when a request was turned away for a full queue:
+  // either way the replies are drawn again once the queue is empty.
   fresh: boolean
+  missed: boolean
   pixels?: Promise<boolean>
   mmdc?: Promise<number | string>
   noMmdc?: boolean
@@ -145,6 +148,7 @@ export function createPictures(limits: Partial<Limits> = {}): Pictures {
     closed: false,
     tail: Promise.resolve(),
     fresh: false,
+    missed: false,
     idle: async () => {
       let t: Promise<void>
       do {
@@ -195,7 +199,7 @@ export async function pictureLook($: any, s: Pictures, theme: string, images: Im
 // The cached picture of body in look at columns, or undefined. On a miss, a key not yet tried is queued for one render
 // unless the queue is full (then a later draw asks again): only a source within Mermaid's size limit that the safety
 // gate passes (`image: unsafe source (<rule>)` is logged once when it does not) and core parses, while mmdc answers. A
-// failure logs `image: <why>`; a finished batch redraws ui.render once.
+// failure logs `image: <why>`; a finished batch redraws ui.render once when it made a picture or turned a request away.
 export function pictureFor(
   $: any,
   s: Pictures,
@@ -213,14 +217,12 @@ export function pictureFor(
   }
 
   const id = hash(key)
-  if (
-    s.closed ||
-    s.noMmdc ||
-    s.tried.has(id) ||
-    s.inflight.has(key) ||
-    s.inflight.size >= QUEUE ||
-    s.tried.size >= s.limits.tried
-  ) {
+  if (s.closed || s.noMmdc || s.tried.has(id) || s.inflight.has(key) || s.tried.size >= s.limits.tried) {
+    return undefined
+  }
+
+  if (s.inflight.size >= QUEUE) {
+    s.missed = true
     return undefined
   }
 
@@ -278,8 +280,9 @@ async function job(
     s.fresh = true
   }
 
-  if (s.inflight.size === 0 && s.fresh) {
+  if (s.inflight.size === 0 && (s.fresh || (s.missed && !s.noMmdc))) {
     s.fresh = false
+    s.missed = false
     try {
       $.ui.invalidate('ui.render')
     } catch {}
