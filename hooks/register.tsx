@@ -529,6 +529,14 @@ export const register: Register = (on, options) => {
   const cues: Cues = { answering: 0, shown: null, tried: 0, turns: Promise.resolve() }
 
   on('session.start', async ($, e, next) => {
+    // Before anything is awaited: Claude Code offers the commands as soon as they are registered, so a /btw may arrive
+    // while the rest of this start runs. It must find the session known as a terminal's, and its cue must come after
+    // the reset, not be taken down by it.
+    inTerminal = e.surface === 'terminal'
+    // A session starts with no /btw cue: a reload while one was answered forgets it, so the row and this session's
+    // marker are taken down whatever was shown.
+    cues.answering = 0
+    const reset = syncCue($, cues, 'reset')
     await $.command.register({
       name: 'mermaid-tty',
       description:
@@ -564,15 +572,11 @@ export const register: Register = (on, options) => {
     // mermaid-tty draws only in the CLI's terminal, so only a terminal session renders pictures or sweeps for them: a
     // desktop or SDK session leaves the temp dir alone. A past session cut short may have left picture temp dirs; sweep
     // them without holding the start up.
-    inTerminal = e.surface === 'terminal'
     if (inTerminal) {
       void sweepPictures($)
     }
 
-    // A session starts with no /btw cue: a reload while one was answered forgets it, so the row and this session's
-    // marker are taken down whatever was shown.
-    cues.answering = 0
-    await syncCue($, cues, 'reset')
+    await reset
     return next(e)
   })
 

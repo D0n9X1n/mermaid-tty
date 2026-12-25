@@ -319,6 +319,53 @@ test('A6.status: a session starts with no cue, emptying a marker left on disk wh
   expect(cue.marks).toEqual([{ path: MARKER, text: '' }])
 })
 
+// Claude Code offers the plugin's commands as soon as they are registered, while the session's start still runs.
+for (const [cueName, env] of [
+  ['row', { HOME: '/Users/x' }],
+  ['marker', FILE_MODE],
+] as const) {
+  test(`A6.status: a /btw sent while the session still starts is answered here, and its ${cueName} stays up`, async ($, on) => {
+    mock.env(on, env)
+    const cue = cueSink(on)
+    const isOn = cueName === 'row' ? cue.rowOn : cue.markOn
+    const answer = held()
+    const e = engine(on, answer.promise)
+    // Holds the start at its first state write, which comes after the commands are registered.
+    const reached = held()
+    const starting = held()
+    let isHeld = false
+    on('state.set', async (_$: any, ev: any, next: any) => {
+      if (!isHeld) {
+        isHeld = true
+        reached.settle(undefined)
+        await starting.promise
+      }
+
+      return next(ev)
+    })
+
+    const forked = held()
+    forks.onFork = () => forked.settle(undefined)
+    const started = start($)
+    await reached.promise
+    const asking = BTW($, 'why?')
+    await Promise.race([forked.promise, asking])
+
+    expect(e.builtin).toEqual([])
+    expect(e.prompts.length).toBe(1)
+    expect(isOn()).toBe(true)
+
+    starting.settle(undefined)
+    await started
+    expect(isOn()).toBe(true)
+
+    answer.settle(answered(ANSWER))
+    await asking
+    expect(e.builtin).toEqual([])
+    expect(isOn()).toBe(false)
+  })
+}
+
 test('A6.status: a session with no marker on disk writes none, the switch on or off', async ($, on) => {
   mock.env(on, FILE_MODE)
   const cue = cueSink(on)
