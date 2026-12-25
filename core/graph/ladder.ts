@@ -8,7 +8,7 @@ import { fail, isFail } from '../fail.ts'
 import type { Step } from '../fit.ts'
 import { validate, type Expect } from '../validate.ts'
 import { drawGraph } from './draw.ts'
-import { layoutGraph } from './layered.ts'
+import { layoutGraph, type Placed } from './layered.ts'
 import type { Dir, Graph } from './model.ts'
 import { withNotes } from './notes.ts'
 import { routeGraph } from './route.ts'
@@ -70,10 +70,27 @@ export function graphSteps(dir: Dir, keyable: boolean): GraphStep[] {
   ]
 }
 
+// The columns that p's drawing takes at the least, however its edges route: every column a node's box covers, and up to
+// two of each gap between boxes, since compaction (compact.ts) shortens only a gap, and only to two. Routing never
+// moves a box.
+function leastWidth(p: Placed): number {
+  const boxes = p.graph.nodes.flatMap((n) => p.boxes.get(n.id) ?? []).sort((a, b) => a.col - b.col)
+  let total = 0
+  let end = boxes[0]?.col ?? 0
+  for (const box of boxes) {
+    total += Math.min(Math.max(0, box.col - end), 2)
+    total += Math.max(0, box.col + box.cols - Math.max(end, box.col))
+    end = Math.max(end, box.col + box.cols)
+  }
+
+  return total
+}
+
 // One try at wrapAt: build the graph, add its notes, lay it out at 0, then 2, then 4 extra cells of rank and node gap
 // while routing conflicts, draw it, stack the title above, then the legend below. work, a rescue pass's budget, goes to
-// the router, and the try stops once it is spent (routeGraph). Build runs once per layout, so each retry starts fresh.
-// Any Fail but a route-conflict returns at once; keyed with nothing keyable fails 'step'.
+// the router, and the try stops once it is spent (routeGraph). A layout whose boxes alone are too wide is never routed:
+// the search would spend that budget, and the person's time, on routes no drawing can use. Build runs once per layout,
+// so each retry starts fresh. Any Fail but a route-conflict returns at once; keyed with nothing keyable fails 'step'.
 function attempt(
   build: Build,
   dir: Dir,
@@ -106,6 +123,10 @@ function attempt(
     })
     if (isFail(placed)) {
       return placed
+    }
+
+    if (leastWidth(placed) > columns) {
+      return fail('row-too-wide')
     }
 
     const routes = routeGraph(placed, work)

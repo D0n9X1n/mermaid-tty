@@ -346,3 +346,30 @@ test('the fallback rescue draws a graph only tight spacing fits, and one only na
   assert.equal(r.step, 'lrToTd')
   assert.equal(validate(r.drawing), null)
 })
+
+test('a graph whose boxes alone are wider than the terminal fails row-too-wide before it is routed', () => {
+  const src = readSource('flowchart LR\n  A[one one one] --> B[two two two] --> C[three three]\n  A --> C\n') as Source
+  const graph = flowchart.parse(src) as Graph
+  const work = { left: RESCUE_WORK }
+
+  const plain = flowchart.layout(graph, 'natural', 30)
+  const rescued = flowchart.rescue!(graph, 'natural', 30, work)
+
+  assert.deepEqual(plain, { reason: 'row-too-wide' })
+  assert.deepEqual(rescued, { reason: 'row-too-wide' })
+  assert.equal(work.left, RESCUE_WORK)
+})
+
+test('a graph that fits only once compaction shortens the gaps between its boxes still draws', () => {
+  const src = 'flowchart LR\n  A[one] --> B[two] --> C[three]\n'
+  const graph = flowchart.parse(readSource(src) as Source) as Graph
+  const widths = Array.from({ length: 60 }, (_, i) => i + 1)
+
+  const least = widths.find((w) => {
+    const d = flowchart.layout(graph, 'natural', w)
+    return !isFail(d) && validate(d) === null
+  })
+
+  // Three boxes of 7, 7 and 9 columns and two gaps, each compacted to two columns and its arrowhead.
+  assert.equal(least, 29)
+})
