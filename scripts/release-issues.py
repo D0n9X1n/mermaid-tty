@@ -349,7 +349,7 @@ class Api:
 REFERENCE = (r"(?:https://github\.com/(?P<url_repo>[A-Za-z0-9-]+/[A-Za-z0-9_.-]+)/issues/"
              r"(?P<url_number>[1-9][0-9]*)|(?:(?P<repo>[A-Za-z0-9-]+/[A-Za-z0-9_.-]+))?"
              r"#(?P<number>[1-9][0-9]*))\b")
-CLOSING = re.compile(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+" + REFERENCE, re.I)
+CLOSING = re.compile(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+" + REFERENCE, re.I)
 CONTINUATION = re.compile(r"\s*(?:,\s*(?:and\s+)?|and\s+)" + REFERENCE, re.I)
 
 
@@ -487,7 +487,9 @@ def collect(repo, head, base="", api=None, cwd=None, shipped=None):
             require(isinstance(event, dict) and event.get("__typename") == "ClosedEvent",
                     "invalid closure event schema")
             closer = event["closer"]
-            if closer is None:
+            # A GitHub Project that closes an issue proves no more about the code than a person closing it does.
+            by_project = isinstance(closer, dict) and closer.get("__typename") == "ProjectV2"
+            if closer is None or by_project:
                 manual_dates.append(timestamp(event.get("createdAt")))
                 continue
 
