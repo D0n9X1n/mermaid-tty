@@ -475,8 +475,8 @@ test('text after a diagram in a list item loses the indentation of the items it 
     ['   - # Done\noutside\n\n    code\n', '- # Done\noutside\n\n    code\n'],
     ['   > # Done\noutside\n\n    code\n', '> # Done\noutside\n\n    code\n'],
     ['   -\noutside\n\n    code\n', '-\noutside\n\n    code\n'],
-    // A line that ends a code block's item ends the block.
-    ['   ```\n   x\ny\n\n    z\n', '```\nx\ny\n\n    z\n'],
+    // A line that ends a code block's item ends the block, whose closing run then says so.
+    ['   ```\n   x\ny\n\n    z\n', '```\nx\n```\ny\n\n    z\n'],
   ] as const) {
     assert.equal(apart(IN_ITEM + after), want, JSON.stringify(after))
   }
@@ -502,6 +502,35 @@ test('a code block after a diagram keeps the tabs in it, past a quote, HTML or a
   // On a list item's own line, and as indented code.
   assert.equal(apart(`${IN_ITEM}   > q\n   - \`\`\`\n     \tx\n     \`\`\`\n`), '> q\n- ```\n  \tx\n  ```\n')
   assert.equal(apart(`${IN_ITEM}\n       all:\n       \tgo\n`), '\n    all:\n    \tgo\n')
+})
+test('after a quote in a list item, code blocks are still followed to their real ends', () => {
+  const make = '   ```makefile\n   all:\n   \tgo build\n   ```\n'
+  const made = '```makefile\nall:\n\tgo build\n```\n'
+  for (const [after, want] of [
+    // A run indented four columns or more is content, not a closer, and stays one when a tab indents it.
+    ['   ~~~text\n       ~~~\n   \tfoo\n   ~~~\n', '~~~text\n    ~~~\n\tfoo\n~~~\n'],
+    ['   - x\n     ```\n     \t```\n     ```\n', '- x\n  ```\n     ```\n  ```\n'],
+    // A fence left open ends with its nested item.
+    [
+      `   - example\n     \`\`\`text\n     Hello\n   end\n\n${make}`,
+      `- example\n  \`\`\`text\n  Hello\nend\n\n${made}`,
+    ],
+    // Raw HTML runs past a blank line to its end, and a fence in it opens nothing.
+    [`   <pre>\n\n   \`\`\`\n   </pre>\n${make}`, `<pre>\n\n\`\`\`\n</pre>\n${made}`],
+    [`   <!-- note -->\n${make}`, `<!-- note -->\n${made}`],
+    // An inline tag starts no HTML block, a block's tag does, and an item's end closes one.
+    [`   <b>Note</b>\n   \`\`\`\n   x\n\n   \`\`\`\n${make}`, `<b>Note</b>\n\`\`\`\nx\n\n\`\`\`\n${made}`],
+    ['   - x\n   <div>\n   \ty\n# Next\n', '- x\n<div>\n\ty\n\n# Next\n'],
+    // A lazy line goes on with the quote's paragraph, and the item goes on after it.
+    [`   > more\nlazy\n\n${make}`, `> more\nlazy\n\n${made}`],
+  ] as const) {
+    assert.equal(apart(`${IN_ITEM}   > q\n\n${after}`), `> q\n\n${want}`, JSON.stringify(after))
+  }
+})
+test('no diagram draws after a lazy line of a block quote, where this scanner is not sure of the Markdown', () => {
+  const reply = '> quote\nlazy\n\n```mermaid\nA\n```\n'
+  assert.equal(splitFences(reply).length, 1)
+  assert.equal(splitFences(reply.replace('lazy\n', '')).length, 2)
 })
 test('the list items a line is in are not copied for each line', () => {
   const n = 1000

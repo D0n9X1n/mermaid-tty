@@ -854,6 +854,7 @@ test('A5.errors: a styling statement in no form Mermaid takes falls back; each f
     'classDef x font-family:"Roboto"',
     'linkStyle 0 interpolate',
     'style A fill:end-x',
+    'style A , fill:red',
     'click A https://example.com/path?a=b',
     'click A mailto:dev@example.com',
     'click A [foo]',

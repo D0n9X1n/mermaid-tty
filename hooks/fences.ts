@@ -7,14 +7,16 @@
 // it is followed: list items by their content columns, with lazy continuation and the rule for which items may
 // interrupt a paragraph; block quotes at the top level; setext headings; and the paragraph or table a line goes on.
 // Where a reply goes beyond that, such as an HTML block, a block quote inside a list item, a quote's lazy line or a
-// line that may or may not be a table's, no later diagram is drawn: the rest of the reply stays prose, as written.
+// line that may or may not be a table's, no later diagram is drawn: the rest of the reply stays prose. It is still
+// followed, as closely as these rules go, to know which list items and code blocks its lines are in.
 export type Segment = { kind: 'prose'; text: string } | { kind: 'mermaid'; text: string; body: string }
 
 // An open list item: the column its content starts at, and the item it is in.
 type Item = { at: number; up: Item | null }
 // What a line of the reply is in: its innermost open list item, and the column its code starts at, past which spaces
-// and tabs are content; Infinity for a line of no code block.
-type Place = { item: Item | null; code: number }
+// and tabs are content; Infinity for a line of no code block. closer is a line that closes the fence or HTML block that
+// this line ends by ending its item, or empty.
+type Place = { item: Item | null; code: number; closer: string }
 // A reply split at its fences: the segments, the index of each one's first line, and each line with its place.
 export type Split = { segments: Segment[]; starts: number[]; lines: string[]; places: Place[] }
 
@@ -33,11 +35,11 @@ const HEADING = /^#{1,6}(?:[ \t]|$)/
 // A setext underline, which makes the paragraph above it a heading.
 const UNDERLINE = /^(?:=+|-+)[ \t]*$/
 // HTML blocks, by CommonMark's start conditions. Raw HTML that runs to its own end marker across blank lines (types 1
-// to 5: <pre>, <script>, <style>, <textarea>, a comment, a processing instruction, a declaration or CDATA) is not
-// followed. A block-level tag (type 6, such as <details> or <div>) or any other tag alone on its line (type 7, which
-// cannot interrupt a paragraph) ends at the next blank line, and is followed: its lines are raw HTML, never fences. An
-// autolink such as <https://example.com> starts no block. Type 7 is matched loosely, a tag name at the start and > at
-// the end: a line read as HTML here at worst draws no diagram.
+// to 5: <pre>, <script>, <style>, <textarea>, a comment, a processing instruction, a declaration or CDATA) lets no
+// later diagram draw. A block-level tag (type 6, such as <details> or <div>) or any other tag alone on its line (type
+// 7, which cannot interrupt a paragraph) ends at the next blank line, and is followed: its lines are raw HTML, never
+// fences. An autolink such as <https://example.com> starts no block. Type 7 is matched loosely, a tag name at the start
+// and > at the end: a line read as HTML here at worst draws no diagram.
 const RAW_HTML = /^(?:<(?:pre|script|style|textarea)(?:[ \t>]|$)|<!--|<\?|<![A-Za-z]|<!\[CDATA\[)/i
 const BLOCK_TAGS = [
   'address',
@@ -99,6 +101,7 @@ const BLOCK_TAGS = [
   'ul',
 ]
 const BLOCK_TAG = new RegExp(`^</?(?:${BLOCK_TAGS.join('|')})(?:[ \t>]|/>|$)`, 'i')
+const LONE_TAG = /^<[^<>]*>[ \t]*$/
 const OTHER_TAG = /^<\/?[A-Za-z][A-Za-z0-9-]*(?:[ \t/][^\r\n]*)?>[ \t]*$/
 
 // The HTML block a line starts, or null: 'raw' for one this scanner does not follow, 'line' for one that ends at a
@@ -109,6 +112,28 @@ function htmlStart(content: string, para: boolean): 'raw' | 'line' | null {
   }
 
   return BLOCK_TAG.test(content) || (!para && OTHER_TAG.test(content)) ? 'line' : null
+}
+// What ends raw HTML of each of those starts: a line that holds it, the first line included.
+const RAW_END: readonly (readonly [start: RegExp, end: RegExp])[] = [
+  [/^<!--/, /-->/],
+  [/^<\?/, /\?>/],
+  [/^<!\[CDATA\[/, /\]\]>/],
+  [/^<!/, />/],
+  [/^</, /<\/(?:pre|script|style|textarea)>/i],
+]
+// What ends an HTML block of any other start.
+const BLANK = /^[ \t]*$/
+// The end of the HTML block that content starts, or null if its first line ends it.
+function htmlEnd(content: string): RegExp | null {
+  const end = RAW_HTML.test(content) ? RAW_END.find(([start]) => start.test(content))![1] : BLANK
+  return end.test(content) ? null : end
+}
+
+// Whether a line of a block quote, after its >, leaves a paragraph open that a line without > may go on.
+function quotesText(content: string): boolean {
+  const inner = content.replace(/^>[ \t]?/, '')
+  const text = inner.replace(/^[ \t]*/, '')
+  return !isBlank(inner) && indentColumns(inner) <= 3 && !HEADING.test(text) && !BREAK.test(text) && !fenceAt(text)
 }
 // A line that may be a table's delimiter row: cells of dashes, with a pipe or colon.
 const DELIMITER = /^\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/
@@ -193,8 +218,10 @@ function dedent(body: string, indent: number): string | null {
 
 // Segment k's text, drawn apart from the list items that the diagram in segment drawn, before it, is in: each line that
 // is still in one of them loses that item's indentation. Apart from its list, it would otherwise be indented enough to
-// read as code. Any other line stays as written. A tab in the indentation becomes the columns it spans, but in a code
-// block it is content.
+// read as code. Any other line stays as written. A tab in the indentation becomes the columns it spans. In a code block
+// it is content and stays, unless a run of ` or ~ follows it: a tab spans fewer columns once the line moves, and the
+// run could close the block. A fence or HTML block that only the end of such an item closed gets a line that closes it,
+// which nothing else would now do.
 export function apartFrom(split: Split, drawn: number, k: number): string {
   // The columns each item takes from a line in it: those of the innermost item around it that the diagram is in too.
   const taken = new Map<Item | null, number>([[null, 0]])
@@ -206,7 +233,7 @@ export function apartFrom(split: Split, drawn: number, k: number): string {
   let out = ''
   for (let i = split.starts[k]!; i < end; i++) {
     const line = split.lines[i]!
-    const { item, code } = split.places[i]!
+    const { item, code, closer } = split.places[i]!
     let around = item
     while (!taken.has(around)) {
       around = around!.up
@@ -214,8 +241,21 @@ export function apartFrom(split: Split, drawn: number, k: number): string {
 
     const shared = taken.get(around)!
     taken.set(item, shared)
-    const kept = Math.max(0, Math.min(indentColumns(line), code) - shared)
-    out += shared === 0 ? line : ' '.repeat(kept) + stripColumns(line, code)
+    const last = split.places[i - 1]?.item
+    if (closer && i > split.starts[k]! && last && taken.get(last) === last.at) {
+      out += closer
+    }
+
+    if (shared === 0) {
+      out += line
+      continue
+    }
+
+    const moved = (from: number) =>
+      ' '.repeat(Math.max(0, Math.min(indentColumns(line), from) - shared)) + stripColumns(line, from)
+    const kept = moved(code)
+    const closes = indentColumns(kept) < code - shared + 4 && CLOSER.test(line.replace(LINE_END, '').trimStart())
+    out += closes ? moved(Infinity) : kept
   }
 
   return out
@@ -254,8 +294,10 @@ export function split(reply: string): Split {
   let table = false
   // The last line was in a block quote at the top level.
   let quote = false
-  // The last line was in an HTML block at the top level that ends at a blank line.
-  let html = false
+  // What ends the HTML block the last line was in, or null.
+  let html: RegExp | null = null
+  // The lines so far read one way only. After one that may not, no diagram is drawn.
+  let sure = true
   // The last line opened a list item with nothing on it. Such an item may start with one blank line, not two: a blank
   // line next leaves it empty, and ends it.
   let fresh = false
@@ -264,10 +306,13 @@ export function split(reply: string): Split {
   // The index of the line at from.
   let first = 0
   let open: Open | null = null
+  // A line that closes the fence or HTML block that the line being read ended with its item.
+  let closer = ''
   // Records the place of the last line read; a line that ends an item is read again, and has none until then.
   const place = (read: number, code: number) => {
     if (places.length < read) {
-      places.push({ item: items.at(-1) ?? null, code })
+      places.push({ item: items.at(-1) ?? null, code, closer })
+      closer = ''
     }
   }
   let i = 0
@@ -284,6 +329,7 @@ export function split(reply: string): Split {
     if (open) {
       if (!blank && col < open.base) {
         // A fence never continues lazily, so this line ends its item and the fence, unclosed; it is read again.
+        closer = open.ch.repeat(open.len) + '\n'
         open = null
         para = false
         table = false
@@ -325,10 +371,16 @@ export function split(reply: string): Split {
       }
     }
 
+    if (html && !blank && col < base()) {
+      // As for a fence: the line ends the block's item and the block.
+      closer = html === BLANK ? '\n' : ''
+      html = null
+    }
+
     if (html) {
-      // Raw HTML to the next blank line: no fence opens inside it. Its first line may have been read as a block's start
-      // when CommonMark reads it as a paragraph with inline HTML, where a fence, list, quote, heading or break would
-      // start a block; such a line ends what this scanner can be sure of.
+      // HTML to its end: no fence opens inside it. Its first line may have been read as a block's start when CommonMark
+      // reads it as a paragraph with inline HTML, where a fence, list, quote, heading or break would start a block;
+      // after such a line this scanner cannot be sure.
       if (
         !blank &&
         col <= 3 &&
@@ -339,10 +391,11 @@ export function split(reply: string): Split {
           BREAK.test(content) ||
           RAW_HTML.test(content))
       ) {
-        break
+        sure = false
       }
 
-      html = !blank
+      html = html.test(content) ? null : html
+      code = base()
       para = false
       pos = next
       i++
@@ -359,16 +412,16 @@ export function split(reply: string): Split {
       }
 
       // A line without `>` ends the quote when it starts a block; otherwise it may go on the quote's paragraph.
-      if (!(top && (fenceAt(content) || HEADING.test(content) || BREAK.test(content) || MARKER.test(content)))) {
-        break
-      }
-
+      const starts =
+        top && (fenceAt(content) !== null || HEADING.test(content) || BREAK.test(content) || MARKER.test(content))
+      sure &&= starts
       quote = false
-      para = false
+      para = !starts
     }
 
     if (!blank && col < base()) {
       const rel = col - (items.findLast((item) => item.at <= col)?.at ?? 0)
+      const tag = rel <= 3 && htmlStart(content, para) !== null
       const starts =
         rel <= 3 &&
         (fenceAt(content) !== null ||
@@ -376,15 +429,12 @@ export function split(reply: string): Split {
           HEADING.test(content) ||
           BREAK.test(content) ||
           MARKER.test(content))
-      if (
-        table ||
-        (rel <= 3 && htmlStart(content, para) !== null) ||
-        (para && (UNDERLINE.test(content) || isDelimiter(content)))
-      ) {
-        break
+      if (table || tag || (para && (UNDERLINE.test(content) || isDelimiter(content)))) {
+        sure = false
+        table = false
       }
 
-      if (para && !starts) {
+      if (para && !starts && !tag) {
         // A lazy line: it goes on with the item's paragraph.
         pos = next
         i++
@@ -403,6 +453,18 @@ export function split(reply: string): Split {
     const rel = col - base()
     const fence = rel <= 3 ? fenceAt(content) : null
     const marker = MARKER.exec(content)
+    if (
+      table &&
+      rel <= 3 &&
+      !HEADING.test(content) &&
+      !BREAK.test(content) &&
+      (/^[<>]/.test(content) || marker || UNDERLINE.test(content))
+    ) {
+      // A table and a paragraph agree that a heading or break ends them; for these they may not.
+      sure = false
+      table = false
+    }
+
     if (blank) {
       para = false
       table = false
@@ -417,33 +479,24 @@ export function split(reply: string): Split {
         at: pos,
         line: i,
         bodyAt: next,
-        mermaid: isMermaid(fence[2]!) && col <= 3 && spaces,
+        mermaid: sure && isMermaid(fence[2]!) && col <= 3 && spaces,
         indent: col,
         base: base(),
       }
       para = false
       table = false
     } else if (table) {
-      // A table and a paragraph agree that a heading or break ends them; for anything else they may not.
-      if (HEADING.test(content) || BREAK.test(content)) {
-        table = false
-      } else if (content.startsWith('>') || /^</.test(content) || marker || UNDERLINE.test(content)) {
-        break
-      }
+      table = !HEADING.test(content) && !BREAK.test(content)
     } else if (content.startsWith('>')) {
-      if (items.length > 0) {
-        break
-      }
-
-      quote = true
-      para = false
+      sure &&= items.length === 0
+      quote = items.length === 0
+      para = !quote && quotesText(content)
     } else if (htmlStart(content, para) !== null) {
-      if (items.length > 0 || htmlStart(content, para) === 'raw') {
-        break
-      }
-
-      html = true
-      para = false
+      sure &&= items.length === 0 && htmlStart(content, para) !== 'raw'
+      // In an item, where no diagram is drawn past it anyway, text after a loosely matched tag makes it a paragraph.
+      para = items.length > 0 && !RAW_HTML.test(content) && !BLOCK_TAG.test(content) && !LONE_TAG.test(content)
+      html = para ? null : htmlEnd(content)
+      code = para ? Infinity : base()
     } else if ((para && UNDERLINE.test(content)) || BREAK.test(content) || HEADING.test(content)) {
       para = false
     } else if (marker && (!para || interrupts(marker))) {
@@ -476,8 +529,13 @@ export function split(reply: string): Split {
           base: at,
         }
         para = false
-      } else if (!wide && (first.startsWith('>') || htmlStart(first, false) !== null)) {
-        break
+      } else if (!wide && first.startsWith('>')) {
+        sure = false
+        para = quotesText(first)
+      } else if (!wide && htmlStart(first, false) !== null) {
+        sure = false
+        html = htmlEnd(first)
+        para = false
       } else {
         para = !wide && !HEADING.test(first) && !BREAK.test(first)
       }
@@ -492,42 +550,7 @@ export function split(reply: string): Split {
     i++
   }
 
-  // Past the line this scanner stops at, a line indented less than an item is taken to end it, and a fence, wherever it
-  // starts, to open a code block.
   place(i, code)
-  let fence: { ch: string; len: number; indent: number; base: number } | null = null
-  for (; i < lines.length; i++) {
-    const text = lines[i]!.replace(LINE_END, '')
-    const col = indentColumns(text)
-    let content = text.replace(/^[ \t]*/, '')
-    while (content !== '' && col < base()) {
-      items.pop()
-    }
-
-    if (fence && content !== '' && col < fence.base) {
-      fence = null
-    }
-
-    places.push({ item: items.at(-1) ?? null, code: fence?.indent ?? Infinity })
-    if (fence) {
-      const m = CLOSER.exec(content)
-      fence = m && m[1]![0] === fence.ch && m[1]!.length >= fence.len ? null : fence
-      continue
-    }
-
-    // Any list markers before the fence on its line.
-    let at = col
-    for (let m = MARKER.exec(content); m; m = MARKER.exec(content)) {
-      at = advance(m[2] ?? '', at + m[1]!.length)
-      content = m[3] ?? ''
-    }
-
-    const f = fenceAt(content)
-    if (f) {
-      fence = { ch: f[1]![0]!, len: f[1]!.length, indent: at, base: at > col ? at : base() }
-    }
-  }
-
   if (from < reply.length) {
     starts.push(first)
     out.push({ kind: 'prose', text: reply.slice(from) })

@@ -296,12 +296,12 @@ function directiveMisread(s: string, tail: string): boolean {
 }
 
 // A styling statement whole, as Mermaid's lexer and grammar read it. RUN is one style: characters of its style tokens,
-// with commas between styles, so `4, 2` is two of them. A - is one only where no link starts: before anything but -, >
-// or a dot. NAMED is a curve's or a callback's name, whose tokens take commas too. linkStyle needs edge numbers with no
-// space between, or default. click takes any space before its id but one character after it, and one after href. class
-// is read by directiveMisread.
+// with commas between styles, so `4, 2` is two of them; the first is not blank. A - is one only where no link starts:
+// before anything but -, > or a dot. NAMED is a curve's or a callback's name, whose tokens take commas too. linkStyle
+// needs edge numbers with no space between, or default. click takes any space before its id but one character after it,
+// and one after href. class is read by directiveMisread.
 const RUN = String.raw`(?:[\w!#$%'+\x60?\\/:\s]|\.(?!\.*-)|-(?![->.]))+`
-const STYLES = `${RUN}(?:,${RUN})*`
+const STYLES = String.raw`(?!\s*,)${RUN}(?:,${RUN})*`
 const NAMED = String.raw`(?:[\w!#$%&'*+\x60?\\/:,]|\.(?!\.*-)|-(?![->.]))+`
 const TIP = String.raw`(?:\s+"(?!\x60)[^"]+")?`
 const LINK = String.raw`(?:href\s)?"(?!\x60)[^"]+"${TIP}(?:\s+_(?:self|blank|parent|top))?`
