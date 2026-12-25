@@ -31,7 +31,7 @@ const hasRun = (job: Job, command: string | RegExp) =>
   )
 // Whether s uses actions/<name> pinned to a full commit SHA: a tag or branch could move under the workflow.
 const action = (s: Step, name: string) => new RegExp(`^actions/${name}@[0-9a-f]{40}$`).test(s?.uses ?? '')
-// The rules every cross-platform job meets: each of the three OSes runs to the end even when another fails, on Node 24
+// The rules every cross-platform job meets: each of the three OSes runs to the end even when another fails, on Node 26
 // from the pinned setup action, with an exact Claude Code version from npm. The versions job leaves out the OS list and
 // the version, as both come from the legs under test (scripts/lib/cc-versions.ts).
 const MATRIX: [string, (j: Job) => unknown][] = [
@@ -42,13 +42,14 @@ const MATRIX: [string, (j: Job) => unknown][] = [
   ],
   ['runs-on matrix.os', (j) => j['runs-on'] === '${{ matrix.os }}'],
   [
-    'Node 24 via pinned actions/setup-node',
-    (j) => steps(j).some((s) => action(s, 'setup-node') && String(s.with?.['node-version']) === '24'),
+    'Node 26 via pinned actions/setup-node',
+    (j) => steps(j).some((s) => action(s, 'setup-node') && String(s.with?.['node-version']) === '26'),
   ],
   ['pinned Claude Code from npm', (j) => hasRun(j, /^npm install -g @anthropic-ai\/claude-code@\d+\.\d+\.\d+\s*$/m)],
 ]
-// ci.yml's problems: unreadable YAML, then each missing rule. It runs on every push and pull request with a read-only
-// token, cancels superseded runs, and its check, e2e and gallery jobs each run their own scripts.
+// ci.yml's problems: unreadable YAML, then each missing rule. It runs once for each commit of a pull request and once
+// for main, with a read-only token, cancels superseded runs, and its check, e2e and gallery jobs each run their own
+// scripts.
 export function ciErrors(yml: string): string[] {
   const { errors, value } = readWorkflow('ci.yml', yml)
   const w = value as any
@@ -65,8 +66,9 @@ export function ciErrors(yml: string): string[] {
           (w.on.pull_request === null || Object.keys(w.on.pull_request).length === 0),
       ],
       [
-        'push trigger on every branch',
-        (w) => Object.hasOwn(w.on, 'push') && (w.on.push === null || Object.keys(w.on.push).length === 0),
+        // On every branch, it would run a pull request's commits a second time.
+        'push trigger on main only',
+        (w) => JSON.stringify(w.on.push) === '{"branches":["main"]}',
       ],
       [
         'read-only workflow token',
@@ -231,6 +233,7 @@ export function versionsErrors(yml: string): string[] {
     ]),
     ...need('claude-code-versions.yml a9 job', a9, [
       ...MATRIX.filter(([rule]) => !['3-OS matrix', 'pinned Claude Code from npm'].includes(rule)),
+      ['at most three legs at once', (j) => j.strategy?.['max-parallel'] === 3],
       [
         'the listed legs, each an OS and a version',
         (j) => JSON.stringify(j.strategy.matrix) === '{"include":"${{ fromJSON(needs.list.outputs.legs) }}"}',

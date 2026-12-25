@@ -23,7 +23,7 @@
 | `wiki/` | 本百科的源文件，也是唯一的文档。仓库中没有 `docs/` 目录，一旦出现，`check-docs` 会失败。 |
 | `.github/workflows/` | CI、百科发布和版本发布工作流。 |
 
-没有构建步骤，也没有运行时依赖。根目录 `package.json` 无依赖，Claude Code 和 Node 24 或更高版本直接运行 TypeScript。只有文档工具（`scripts/docs/`）、端到端框架（`scripts/e2e/`）和代码风格工具（`scripts/style/`）需要安装包，分别使用自己的锁文件。
+没有构建步骤，也没有运行时依赖。根目录 `package.json` 无依赖，Claude Code 和 Node 26 或更高版本直接运行 TypeScript。只有文档工具（`scripts/docs/`）、端到端框架（`scripts/e2e/`）和代码风格工具（`scripts/style/`）需要安装包，分别使用自己的锁文件。
 
 `scripts/check-portable.ts` 确保 `core/` 和 `hooks/` 可以在没有 Node 和 DOM 的引擎模块沙箱内运行。除仅类型的 `claude-code` 导入外，导入路径必须是相对的 `.ts` 或 `.tsx`。扫描器拒绝字面量和注释之外的 `process`、`Buffer`、`document`、`window`、`globalThis`、`Reflect`、`require`、`eval`、`Function`、`constructor`、动态 `import()` 和 Unicode 转义。`package.json` 出现 `dependencies` 键也会导致检查失败。
 
@@ -104,9 +104,9 @@ Prettier（`.prettierrc.json`）使用单引号、不加分号、两个空格缩
 
 ## 持续集成
 
-`.github/workflows/ci.yml` 在每次 push 和 pull request 时运行。`check` 和 `e2e` 使用 `ubuntu-latest`、`macos-latest`、`windows-latest`，配置 Node 24，并从 npm 安装 Claude Code 2.1.326。
+`.github/workflows/ci.yml` 在每个 pull request 和推送到 `main` 时运行。`check` 和 `e2e` 使用 `ubuntu-latest`、`macos-latest`、`windows-latest`，配置 Node 26，并从 npm 安装 Claude Code 2.1.326。
 
-- **check** 在三个系统上运行：代码风格检查（`node scripts/style/run.ts`）、裸 `node --test`、类型检查、文档工具测试、百科发布测试、本地市场安装测试、`scripts/check.sh` 和文档检查。安装测试在全新配置中添加本地市场并安装 `mermaid-tty@mermaid-tty`，然后核验版本。在 Linux 上还会运行发布说明测试（Python，使用真实的 Git 历史和模拟的 `gh`）。
+- **check** 在三个系统上运行：代码风格检查（`node scripts/style/run.ts`）、`scripts/tests/*_test.ts` 测试、类型检查、文档工具测试、百科发布测试、本地市场安装测试、`scripts/check.sh` 和文档检查。`scripts/check.sh` 先运行全部 `tests/**/*_test.ts`，再在全新克隆中运行裸 `node --test`，后者必须运行每个测试文件。安装测试在全新配置中添加本地市场并安装 `mermaid-tty@mermaid-tty`，然后核验版本。在 Linux 上还会运行发布说明测试（Python，使用真实的 Git 历史和模拟的 `gh`）。
 - **e2e** 在三个系统上运行真实 Claude Code 框架，使用 `--scenario all`，覆盖源码视图、存储文本、包括 `mono` 的主题和 256 色输出。Windows 使用 ConPTY，macOS 和 Linux 使用 tmux。随后根据 Claude Code 在这些运行中写出的类型，对钩子做类型检查。
 - **gallery** 仅在 Ubuntu 上运行：渲染 SVG 图库并上传为构建产物，供视觉评审。
 - **claude-code-versions** 每四小时运行一次：针对每个新发布的 Claude Code 版本运行 A9 端到端框架，新版本一旦破坏插件，几小时内即可发现。每个任务是一个版本加一个操作系统，把结果上传为构建产物，这些产物就是测试记录：该作业不向仓库写回任何内容。一直没有分配到运行器的任务不会留下产物，因此之后的运行会在新版本之后再次测试它，范围是最近 20 个版本。要重试某个版本，用它的版本号 `X.Y.Z` 运行该工作流；其他写法会失败。

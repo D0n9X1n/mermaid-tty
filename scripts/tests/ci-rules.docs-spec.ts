@@ -7,12 +7,12 @@ import { readWorkflow } from '../docs/workflow-tree.ts'
 import { ciErrors, releaseErrors, stepIds } from '../docs/ci-rules.ts'
 const SHA = 'a'.repeat(40)
 const PIN = (a: string, v: string) => `      - uses: actions/${a}@${SHA} # ${v}\n`
-const NODE = PIN('setup-node', 'v7.1.0') + '        with:\n          node-version: 24\n'
+const NODE = PIN('setup-node', 'v7.1.0') + '        with:\n          node-version: 26\n'
 const CLAUDE = '      - run: npm install -g @anthropic-ai/claude-code@2.1.326\n'
 const OS3 =
   '    strategy:\n      fail-fast: false\n      matrix:\n        os: [ubuntu-latest, macos-latest, windows-latest]\n    runs-on: ${{ matrix.os }}\n    steps:\n'
 const CI =
-  'on:\n  pull_request:\n  push:\npermissions:\n  contents: read\nconcurrency:\n  group: ci-${{ github.ref }}\n  cancel-in-progress: true\njobs:\n' +
+  'on:\n  pull_request:\n  push:\n    branches: [main]\npermissions:\n  contents: read\nconcurrency:\n  group: ci-${{ github.ref }}\n  cancel-in-progress: true\njobs:\n' +
   `  check:\n${OS3}${PIN('checkout', 'v7.0.1')}${NODE}${CLAUDE}      - id: style-tooling\n        run: npm ci --prefix scripts/style\n      - id: style\n        run: node scripts/style/run.ts\n      - id: check\n        shell: bash\n        run: bash scripts/check.sh\n        env:\n          GH_TOKEN: \${{ github.token }}\n` +
   `  e2e:\n${OS3}${PIN('checkout', 'v7.0.1')}${NODE}${CLAUDE}      - if: runner.os == 'Linux'\n        run: sudo apt-get update && sudo apt-get install -y tmux\n      - if: runner.os == 'macOS'\n        run: brew install tmux\n      - id: e2e-tooling\n        run: npm ci --prefix scripts/e2e\n      - id: e2e\n        env:\n          LC_ALL: \${{ runner.os == 'Linux' && 'C.UTF-8' || '' }}\n        run: node scripts/e2e/run.ts --claude-version 2.1.326 --scenario all\n      - id: typecheck-hooks\n        run: node scripts/typecheck.ts --hooks\n` +
   `  gallery:\n    runs-on: ubuntu-latest\n    steps:\n      - id: gallery\n        run: node scripts/render-gallery.ts gallery\n${PIN('upload-artifact', 'v7.0.2')}`
@@ -34,12 +34,13 @@ test('unreadable null steps report parser errors rather than throwing', () => {
 const cases: [(s: string) => string[], string, string, string, string][] = [
   [ciErrors, CI, '  pull_request:\n', '', 'pull_request'],
   [ciErrors, CI, 'run: node scripts/style/run.ts', 'run: true', 'the code style gate'],
-  [ciErrors, CI, '  push:\n', '  push:\n    branches: [main]\n', 'push trigger on every branch'],
+  [ciErrors, CI, '    branches: [main]\n', '', 'push trigger on main only'],
+  [ciErrors, CI, 'branches: [main]', 'branches: [main, dev]', 'push trigger on main only'],
   [ciErrors, CI, 'cancel-in-progress: true', 'cancel-in-progress: false', 'concurrency'],
   [ciErrors, CI, 'claude-code@2.1.326', 'claude-code@latest', 'pinned Claude Code'],
   [ciErrors, CI, ', windows-latest]', ']', '3-OS matrix'],
   [ciErrors, CI, 'fail-fast: false', 'fail-fast: true', 'fail-fast'],
-  [ciErrors, CI, 'node-version: 24', 'node-version: 22', 'Node 24'],
+  [ciErrors, CI, 'node-version: 26', 'node-version: 24', 'Node 26'],
   [
     ciErrors,
     CI,
@@ -174,7 +175,7 @@ test('CI preserves every interim check and runs all A9 scenarios on each OS', ()
   assert.deepEqual(Object.keys(w.jobs), ['check', 'e2e', 'gallery'])
   const runs = (job: string): string[] => w.jobs[job].steps.map((s: any) => s.run).filter(Boolean)
   for (const command of [
-    'node --test',
+    "node --test 'scripts/tests/*_test.ts'",
     'node scripts/typecheck.ts',
     'npm ci --prefix scripts/docs',
     "node --test 'scripts/tests/*.docs-spec.ts'",

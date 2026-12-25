@@ -23,7 +23,7 @@ The repository root is the plugin root: the marketplace entry in `.claude-plugin
 | `wiki/` | This wiki: the only documentation. There is no `docs/` folder, and `check-docs` fails if one appears. |
 | `.github/workflows/` | CI, the wiki publisher and the release workflow. |
 
-There is no build step and no runtime dependency. The root `package.json` has no dependencies, and Claude Code and Node 24 or later run the TypeScript as it is. Only the docs tooling (`scripts/docs/`), the end-to-end harness (`scripts/e2e/`) and the code style tools (`scripts/style/`) install packages, each from its own lockfile.
+There is no build step and no runtime dependency. The root `package.json` has no dependencies, and Claude Code and Node 26 or later run the TypeScript as it is. Only the docs tooling (`scripts/docs/`), the end-to-end harness (`scripts/e2e/`) and the code style tools (`scripts/style/`) install packages, each from its own lockfile.
 
 `scripts/check-portable.ts` keeps `core/` and `hooks/` runnable in the engine's module sandbox, which has no Node and no DOM. Imports must be relative `.ts` or `.tsx` paths, apart from type-only `claude-code` imports. The scanner rejects `process`, `Buffer`, `document`, `window`, `globalThis`, `Reflect`, `require`, `eval`, `Function`, `constructor`, dynamic `import()` and Unicode escapes outside literals/comments. The check also fails if `package.json` has a `dependencies` key.
 
@@ -104,9 +104,9 @@ Reviewed, not enforced: comments say why (the Mermaid behavior mirrored, the ter
 
 ## CI
 
-`.github/workflows/ci.yml` runs on every push and pull request. The `check` and `e2e` jobs use `ubuntu-latest`, `macos-latest` and `windows-latest`, with Node 24 and Claude Code 2.1.326 installed from npm.
+`.github/workflows/ci.yml` runs on every pull request, and on pushes to `main`. The `check` and `e2e` jobs use `ubuntu-latest`, `macos-latest` and `windows-latest`, with Node 26 and Claude Code 2.1.326 installed from npm.
 
-- **check**, on all three OSes: the code style gate (`node scripts/style/run.ts`), bare `node --test`, typecheck, docs-tooling tests, wiki-publisher tests, the local-marketplace install test, `scripts/check.sh` and docs checks. The install test adds the local marketplace and installs `mermaid-tty@mermaid-tty` into a fresh config, then verifies its version. On Linux, it also runs the release-notes tests (Python, against real Git histories and a fake `gh`).
+- **check**, on all three OSes: the code style gate (`node scripts/style/run.ts`), the `scripts/tests/*_test.ts` tests, typecheck, docs-tooling tests, wiki-publisher tests, the local-marketplace install test, `scripts/check.sh` and docs checks. `scripts/check.sh` runs every `tests/**/*_test.ts`, then bare `node --test` in a fresh clone, which must run every test file. The install test adds the local marketplace and installs `mermaid-tty@mermaid-tty` into a fresh config, then verifies its version. On Linux, it also runs the release-notes tests (Python, against real Git histories and a fake `gh`).
 - **e2e**, on all three OSes: the real-Claude-Code harness with `--scenario all`, covering source view, stored text, themes including `mono`, and 256-color output. Windows uses ConPTY; macOS and Linux use tmux. It then type-checks the hooks, against the types Claude Code wrote during those runs.
 - **gallery**, on Ubuntu only: renders the SVG gallery and uploads it as a build artifact for visual review.
 - **claude-code-versions**, every four hours: runs the A9 end-to-end harness against each newly published Claude Code version, so a release that breaks the plugin shows up within hours. Each leg, one version on one OS, uploads its result as an artifact, and those artifacts are the record of what was tested: the job writes nothing back to the repo. A leg that never got a runner leaves no artifact, so a later run tests it again, after any new version, for the last 20 versions. To retry a version, run the workflow with its number, `X.Y.Z`; anything else fails.
